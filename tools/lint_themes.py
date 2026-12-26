@@ -1,0 +1,830 @@
+#!/usr/bin/env python3
+"""Checks the theme folders of a suite themes repository.
+
+    python3 tools/lint_themes.py --suite edgetx            # every theme under themes/
+    python3 tools/lint_themes.py --suite ethos themes/foo  # one theme
+    python3 tools/lint_themes.py --suite edgetx --base origin/master   # also: version raised?
+    python3 tools/lint_themes.py --suite edgetx --suite-root ../suite themes/foo   # also: i18n keys
+    python3 tools/lint_themes.py --self-test               # proves each rule can go red
+
+Exit status 0 when every theme is green, 1 when one is red, 2 on a usage error.
+
+What it checks, per theme folder:
+  * theme.json: present, valid JSON, every required field with the right type and form
+    (THEME_JSON.md), id equal to the folder name and not a name Windows reserves, ids unique;
+  * only theme.json, README.md, radio/ and screenshots/ in the folder; no symbolic links; no file
+    name containing a backslash, a colon or another character a FAT card or Windows refuses;
+  * radio/: no string naming the suite's shipped-theme folder (`dashboard/themes/`), init.lua
+    present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
+    every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
+    unless --no-luac), total size and picture sizes within the limits;
+  * EdgeTX, contract only: no use of the suite's own table `rfsuite` (but `rfsuite.batteryPick`),
+    of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`;
+  * translation markers: every `@i18n(` in a .lua file is one of the two accepted forms,
+    `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string;
+  * text a pilot reads: a plain string with letters in a `title`, `subtitle`, `label` or `text`
+    field is red outside configure.lua (whose `label` and `group` are key names by the suite's
+    contract); every such text is a translation marker. Text a theme draws by other routes is the
+    review's to check;
+  * with --suite-root: every marker key is in the suite's English table at that checkout, looked
+    up with the suite's own resolver code (load_translations, resolve_key), and every language in
+    `languages` other than English has a real translation of every key (EdgeTX: the key is in
+    that language's table; Ethos: the entry is there and not marked `needs_translation`);
+  * screenshots: screenshots/preflight.png, inflight.png and postflight.png present, of one size; every PNG in
+    screenshots/ exactly the pixel size of one declared resolution and within the size limit;
+  * with --base: when a committed file under radio/ differs from the base, `version` went up.
+    Compared as base...HEAD (the branch's own change); uncommitted files are not seen.
+
+init.lua is read as text with comments removed and simple patterns, never executed: some themes
+load suite modules from init.lua, so it cannot be run outside the suite. A computed module name
+or an unusual table form is not seen; the review is the second check. A PNG is checked by its
+signature, its IHDR chunk and that chunk's CRC, not decoded.
+"""
+
+import argparse
+import importlib.util
+import json
+import os
+import pathlib
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zlib
+
+SUITES = {
+    "edgetx": {"resolutions": {"800x480", "480x320", "480x272"}, "luac": "luac5.3",
+               "english_table": "src/rfsuite/i18n/en.lua"},
+    "ethos": {"resolutions": {"800x480", "640x360", "480x320"}, "luac": "luac5.4",
+              "english_table": "src/rfsuite/i18n/en.json"},
+}
+ALWAYS = ("preflight", "inflight", "postflight")
+ALLOWED_TOP = {"theme.json", "README.md", "radio", "screenshots"}
+REQUIRED = {"schema": int, "id": str, "name": str, "description": str, "version": str,
+            "maintainers": list, "suite": dict, "resolutions": list, "languages": list,
+            "licence": str}
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,23}$")
+RESERVED = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 10)} | {f"lpt{i}" for i in range(1, 10)}
+BAD_NAME_RE = re.compile(r'[\\:*?"<>|\x00-\x1f]')
+HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
+VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+# A suite release tag, written in full: snapshot/0.3.0, release/2.3.0-RC2, snapshot/2.3.1-20260908.
+SUITE_TAG_RE = re.compile(r"^(?:snapshot|release)/\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$")
+LANGUAGE_RE = re.compile(r"^[a-z]{2}(?:-[a-z]{2})?$")
+# A path into the suite's shipped-theme folder: gone once the theme runs from the user folder.
+SHIPPED_PATH_RE = re.compile(r"dashboard/themes/")
+# EdgeTX: what a theme takes from the suite comes through the argument its files are run with
+# (`local suite = ...`), its settings page's context and `state`. These reach past that, into files
+# and tables the suite changes without notice. `rfsuite.batteryPick` is part of the contract.
+INTERNAL_RES = (
+    (re.compile(r"\brfsuite\b(?!\s*\.\s*batteryPick\b)"), "the suite's own table `rfsuite`"),
+    (re.compile(r"\b(?:loadScript|loadfile|dofile|require)\b"), "a file loader of its own"),
+    (re.compile(r"\b(?:_G|_ENV)\b"), "the global table"),
+)
+# A translation marker as a theme may write it: a key alone, or a key with `:upper()`. Both suites'
+# resolvers and both updaters read these two, and the shipped themes use no other form. Upper case
+# is applied when the marker is replaced (Python's str.upper), which handles every language; Lua's
+# string.upper on the radio does not.
+MARKER_START = "@i18n("
+MARKER_RE = re.compile(r"@i18n\(\s*([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*\)(:upper\(\))?@")
+# Fields whose string the suite shows to the pilot as it is.
+TEXT_FIELD_RE = re.compile(r"(?<![\w.])(title|subtitle|label|text)\s*=\s*$")
+SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
+RADIO_LIMIT = 300 * 1024
+SHOT_LIMIT = 300 * 1024
+LICENCES = {"GPL-3.0-only"}
+
+
+def png_size(path):
+    """(width, height) of a PNG whose signature, IHDR chunk and CRC are right, else None."""
+    with open(path, "rb") as f:
+        head = f.read(33)
+    if len(head) < 33 or head[:8] != b"\x89PNG\r\n\x1a\n" or head[8:16] != b"\x00\x00\x00\x0dIHDR":
+        return None
+    if struct.unpack(">I", head[29:33])[0] != zlib.crc32(head[12:29]) & 0xFFFFFFFF:
+        return None
+    return struct.unpack(">II", head[16:24])
+
+
+def strip_lua_comments(text):
+    """Removes Lua comments (line and long-bracket), leaving strings alone."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("--", i):
+            m = re.match(r"--\[(=*)\[", text[i:])
+            if m:
+                end = text.find("]" + m.group(1) + "]", i)
+                i = n if end < 0 else end + len(m.group(1)) + 2
+            else:
+                end = text.find("\n", i)
+                i = n if end < 0 else end
+        elif c == "[" and re.match(r"\[(=*)\[", text[i:]):
+            m = re.match(r"\[(=*)\[", text[i:])
+            end = text.find("]" + m.group(1) + "]", i)
+            stop = n if end < 0 else end + len(m.group(1)) + 2
+            out.append(text[i:stop])
+            i = stop
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def string_spans(text):
+    """(start, end, quote) of every string literal in Lua source without comments."""
+    spans, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                if text[j] == "\\" and text[j + 1:j + 2] == "z":
+                    # `\z` skips the white space after it, line breaks included.
+                    j += 2
+                    while j < n and text[j] in " \t\r\n\f\v":
+                        j += 1
+                else:
+                    # Any other escape, an escaped line break included, takes two characters.
+                    j += 2 if text[j] == "\\" else 1
+            spans.append((i, j, c))
+            i = j + 1
+        elif c == "[" and re.match(r"\[(=*)\[", text[i:]):
+            m = re.match(r"\[(=*)\[", text[i:])
+            end = text.find("]" + m.group(1) + "]", i)
+            stop = n if end < 0 else end + len(m.group(1)) + 2
+            spans.append((i, stop, "["))
+            i = stop
+        else:
+            i += 1
+    return spans
+
+
+def without_strings(text):
+    """The source with the inside of every string literal blanked."""
+    out, last = [], 0
+    for start, end, _ in string_spans(text):
+        out.append(text[last:start + 1])
+        last = max(end, start + 1)
+    out.append(text[last:])
+    return "".join(out)
+
+
+def marker_problems(text):
+    """Red lines for translation markers that are not an accepted form inside one double-quoted
+    string, and (key, upper) of the ones that are. `text` is Lua source with comments removed."""
+    problems, keys = [], []
+    spans = string_spans(text)
+    # The resolvers find a marker whatever its case, so every spelling is looked at here.
+    for found in re.finditer(re.escape(MARKER_START), text, re.IGNORECASE):
+        pos = found.start()
+        span = next(((a, b, k) for a, b, k in spans if a < pos < b), None)
+        m = MARKER_RE.match(text, pos)
+        shown = text[pos:pos + 48].split("\n")[0]
+        if found.group(0) != MARKER_START:
+            problems.append(f"translation marker not written in lower case as {MARKER_START!r}: {shown!r}")
+        elif span is None or span[2] != '"':
+            problems.append(f"translation marker outside a double-quoted string: {shown!r}")
+        elif not m or m.end() > span[1]:
+            problems.append(f"translation marker is not one of the two accepted forms, "
+                            f"@i18n(<key>)@ or @i18n(<key>):upper()@: {shown!r}")
+        else:
+            keys.append((m.group(1), bool(m.group(2))))
+    return problems, keys
+
+
+def plain_text_problems(text, filename):
+    """Red lines for a plain string with letters in a field the suite shows as it is. `text` is Lua
+    source with comments removed. configure.lua is left out: its `label` and `group` are key names
+    the suite resolves itself, with an English `fallback` beside them."""
+    if filename.lower() == "configure.lua":
+        return []
+    out = []
+    for a, b, quote in string_spans(text):
+        if quote == "[" or not TEXT_FIELD_RE.search(text[max(0, a - 40):a]):
+            continue
+        value = text[a + 1:b]
+        if re.search(r"[A-Za-z]", value) and MARKER_START not in value:
+            field = TEXT_FIELD_RE.search(text[max(0, a - 40):a]).group(1)
+            out.append(f"'{field}' is plain text ({value[:40]!r}); text a pilot reads is a translation marker")
+    return out
+
+
+def language_table(suite, lang):
+    """The repository path of the suite's table for `lang` (en.lua -> de.lua, en.json -> de.json)."""
+    english = SUITES[suite]["english_table"]
+    return english.rsplit("/", 1)[0] + "/" + lang + "." + english.rsplit(".", 1)[1]
+
+
+def raw_leaf(tree, dotted):
+    """The table entry at a dotted key, as stored (a string, or an Ethos entry object), or None."""
+    node = tree
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    return node
+
+
+def check_keys(markers, suite, suite_root, languages=()):
+    """Looks every marker's key up in the suite's English table with the suite's own resolver
+    code (its `load_translations` and `resolve_key`), literally: no alias the resolver may apply.
+    Then, for every language in `languages` other than English, the key must have a real
+    translation in that language's table: on EdgeTX the key is in the table (a missing key falls
+    back to English); on Ethos the entry is there, carries a non-empty `translation` and is not
+    marked `needs_translation`. `markers` are (key, upper) tuples. Returns red lines; an empty
+    list means every marker resolves cleanly in every declared language."""
+    resolver = os.path.join(suite_root, ".vscode", "scripts", "resolve_i18n_tags.py")
+    table = os.path.join(suite_root, *SUITES[suite]["english_table"].split("/"))
+    for path in (resolver, table):
+        if not os.path.isfile(path):
+            return [f"key check could not run: {path} is missing in --suite-root"]
+    try:
+        spec = importlib.util.spec_from_file_location("suite_resolver", resolver)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        tree = module.load_translations(pathlib.Path(table))
+        keys = sorted({k for k, _ in markers})
+        out = []
+        for key in keys:
+            if module.resolve_key(tree, key) is None:
+                out.append(f"translation key {key!r} is not in the suite's English table ({SUITES[suite]['english_table']})")
+        for lang in languages:
+            if lang == "en":
+                continue
+            rel = language_table(suite, lang)
+            path = os.path.join(suite_root, *rel.split("/"))
+            if not os.path.isfile(path):
+                out.append(f"language {lang!r}: the suite has no table {rel} at this version")
+                continue
+            lang_tree = module.load_translations(pathlib.Path(path))
+            missing = []
+            for key in keys:
+                leaf = raw_leaf(lang_tree, key)
+                if isinstance(leaf, dict):
+                    ok = (isinstance(leaf.get("translation"), str) and leaf["translation"].strip() != ""
+                          and leaf.get("needs_translation") is not True)
+                else:
+                    ok = leaf is not None and module.resolve_key(lang_tree, key) is not None
+                if not ok:
+                    missing.append(key)
+            if missing:
+                out.append(f"language {lang!r} is declared, but {rel} has no translation for "
+                           f"{len(missing)} key(s): {', '.join(missing[:8])}{' ...' if len(missing) > 8 else ''}")
+    except Exception as e:  # the suite's code at some tag: report, never crash
+        return [f"key check could not run: the suite's resolver failed: {type(e).__name__}: {e}"]
+    return out
+
+
+def init_facts(text):
+    """What the checks need from init.lua, read as text without comments."""
+    code = strip_lua_comments(text)
+
+    def field(key):
+        m = re.search(r"(?<![\w.])" + key + r"""\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""", code)
+        if not m:
+            return None
+        return m.group(1) if m.group(1) is not None else m.group(2)
+    return {"name": field("name")}
+
+
+def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=None, internals=True):
+    cfg = SUITES[suite]
+    tid = os.path.basename(os.path.normpath(folder))
+
+    def bad(msg):
+        problems.append(f"{tid}: {msg}")
+
+    for name in sorted(os.listdir(folder)):
+        if name not in ALLOWED_TOP:
+            bad(f"'{name}' does not belong in a theme folder (allowed: {', '.join(sorted(ALLOWED_TOP))})")
+    for base, dirs, files in os.walk(folder):
+        for name in dirs + files:
+            path = os.path.join(base, name)
+            rel = os.path.relpath(path, folder).replace(os.sep, "/")
+            if os.path.islink(path):
+                bad(f"{rel} is a symbolic link; only plain files and folders are accepted")
+            if BAD_NAME_RE.search(name):
+                bad(f"{rel}: the name holds a character a radio card or Windows refuses")
+        dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+
+    manifest_path = os.path.join(folder, "theme.json")
+    if not os.path.isfile(manifest_path):
+        bad("theme.json is missing")
+        return None
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            m = json.load(f)
+    except (ValueError, UnicodeDecodeError) as e:
+        bad(f"theme.json is not valid JSON: {e}")
+        return None
+    if not isinstance(m, dict):
+        bad("theme.json is not an object")
+        return None
+
+    def get(key, typ):
+        v = m.get(key)
+        return v if isinstance(v, typ) and not (typ is int and isinstance(v, bool)) else None
+
+    for key, typ in REQUIRED.items():
+        if key not in m:
+            bad(f"theme.json has no '{key}'")
+        elif get(key, typ) is None:
+            bad(f"theme.json '{key}' must be a {typ.__name__}")
+    if m.get("schema") != 1:
+        bad("theme.json 'schema' must be 1")
+    if m.get("id") != tid:
+        bad(f"theme.json 'id' ({m.get('id')!r}) differs from the folder name")
+    if not ID_RE.match(tid):
+        bad("the id must match ^[a-z0-9][a-z0-9-]{1,23}$")
+    if tid in RESERVED:
+        bad("the id is a name Windows reserves")
+    name = get("name", str)
+    if name is not None and not (0 < len(name) <= 24):
+        bad("'name' must be 1 to 24 characters")
+    desc = get("description", str)
+    if desc is not None and not (0 < len(desc) <= 120):
+        bad("'description' must be 1 to 120 characters")
+    version = get("version", str)
+    if version is not None and not VERSION_RE.match(version):
+        bad("'version' must be MAJOR.MINOR.PATCH")
+    maint = get("maintainers", list)
+    if maint is not None and (not maint or not all(isinstance(h, str) and HANDLE_RE.match(h) for h in maint)):
+        bad("'maintainers' must list at least one GitHub handle, without '@'")
+    tested = (get("suite", dict) or {}).get("tested")
+    if not (isinstance(tested, list) and tested and all(isinstance(v, str) and SUITE_TAG_RE.match(v) for v in tested)):
+        bad("'suite.tested' must list at least one suite release tag, written in full, such as "
+            "snapshot/0.3.0 or release/2.3.0-RC2")
+    res = []
+    for r in get("resolutions", list) or []:
+        if isinstance(r, str) and r in cfg["resolutions"]:
+            res.append(r)
+        else:
+            bad(f"resolution {r!r} is not one this suite supports ({', '.join(sorted(cfg['resolutions']))})")
+    if not res:
+        bad("'resolutions' must list at least one supported screen size")
+    languages = get("languages", list)
+    if languages is not None:
+        if not all(isinstance(x, str) and LANGUAGE_RE.match(x) for x in languages):
+            bad("'languages' must list language codes such as en, de or pt-br")
+            languages = [x for x in languages if isinstance(x, str) and LANGUAGE_RE.match(x)]
+        elif "en" not in languages:
+            bad("'languages' must include 'en'")
+        if len(set(languages)) != len(languages):
+            bad("'languages' lists a language twice")
+    if get("licence", str) not in LICENCES:
+        bad(f"'licence' must be one of {sorted(LICENCES)}")
+    if m.get("status", "active") not in ("active", "unmaintained"):
+        bad("'status' must be 'active' or 'unmaintained'")
+
+    radio = os.path.join(folder, "radio")
+    facts = {}
+    if not os.path.isdir(radio) or os.path.islink(radio):
+        bad("radio/ is missing")
+    else:
+        init_path = os.path.join(radio, "init.lua")
+        if not os.path.isfile(init_path):
+            bad("radio/init.lua is missing")
+        else:
+            with open(init_path, encoding="utf-8", errors="replace") as f:
+                facts = init_facts(f.read())
+            if suite == "edgetx" and facts.get("name") != name:
+                bad(f"name in init.lua ({facts.get('name')!r}) differs from theme.json ({name!r})")
+        size = 0
+        keys_used = []
+        largest = max((tuple(map(int, r.split("x"))) for r in res), default=None)
+        for base, dirs, files in os.walk(radio):
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+            for fn in files:
+                path = os.path.join(base, fn)
+                if os.path.islink(path):
+                    continue
+                size += os.path.getsize(path)
+                rel = os.path.relpath(path, folder).replace(os.sep, "/")
+                with open(path, "rb") as f:
+                    first = f.read(1)
+                if first == b"\x1b":
+                    bad(f"{rel} is a compiled Lua chunk; only source is accepted")
+                low = fn.lower()
+                if low.endswith((".luac", ".bmp", ".jpg", ".jpeg")):
+                    bad(f"{rel}: this file type is not accepted (Lua source and PNG pictures)")
+                if low.endswith(".png"):
+                    dims = png_size(path)
+                    if dims is None:
+                        bad(f"{rel} is not a valid PNG file")
+                    elif largest and (dims[0] > largest[0] or dims[1] > largest[1]):
+                        bad(f"{rel} is {dims[0]}x{dims[1]}, larger than the largest declared screen")
+                if low.endswith(".lua") and first != b"\x1b":
+                    with open(path, encoding="utf-8", errors="replace") as f:
+                        code = strip_lua_comments(f.read())
+                    if SHIPPED_PATH_RE.search(code):
+                        bad(f"{rel} names a path into the suite's shipped-theme folder ('dashboard/themes/'); "
+                            "load the theme's own files from the user theme folder")
+                    if suite == "edgetx" and internals:
+                        bare = without_strings(code)
+                        for pattern, what in INTERNAL_RES:
+                            if pattern.search(bare):
+                                bad(f"{rel} uses {what}; take what the theme needs from the suite's theme contract "
+                                    "(`suite` and the settings page's context)")
+                    marker_bad, marker_keys = marker_problems(code)
+                    for msg in marker_bad + plain_text_problems(code, fn):
+                        bad(f"{rel}: {msg}")
+                    keys_used.extend(marker_keys)
+                if low.endswith(".lua") and luac and first != b"\x1b":
+                    r = subprocess.run([luac, "-p", path], capture_output=True, text=True)
+                    if r.returncode != 0:
+                        bad(f"{rel} does not compile: {(r.stderr or r.stdout).strip()}")
+        if size > RADIO_LIMIT:
+            bad(f"radio/ is {size} bytes, over the {RADIO_LIMIT} limit")
+        if keys_used and suite_root:
+            for msg in check_keys(keys_used, suite, suite_root, languages or ()):
+                bad(msg)
+
+    shots = os.path.join(folder, "screenshots")
+    sizes = {tuple(map(int, r.split("x"))) for r in res}
+    for phase in ALWAYS:
+        if not os.path.isfile(os.path.join(shots, phase + ".png")):
+            bad(f"screenshot screenshots/{phase}.png is missing")
+    phase_sizes = {png_size(os.path.join(shots, phase + ".png")) for phase in ALWAYS
+                   if os.path.isfile(os.path.join(shots, phase + ".png"))}
+    if len(phase_sizes - {None}) > 1:
+        bad("the screenshots of the three phases have to be of one screen size")
+    if os.path.isdir(shots):
+        for name in sorted(os.listdir(shots)):
+            p = os.path.join(shots, name)
+            rel = "screenshots/" + name
+            if os.path.isdir(p) or not SHOT_NAME_RE.match(name):
+                bad(f"{rel}: screenshots/ holds PNG files only, named in lower case letters, digits and '-'")
+                continue
+            dims = png_size(p)
+            if dims is None:
+                bad(f"{rel} is not a valid PNG file")
+            elif sizes and dims not in sizes:
+                bad(f"{rel} is {dims[0]}x{dims[1]}, not the size of a declared resolution "
+                    f"({', '.join(sorted(res))})")
+            if os.path.getsize(p) > SHOT_LIMIT:
+                bad(f"{rel} is {os.path.getsize(p)} bytes, over the {SHOT_LIMIT} limit")
+
+    if base_ref:
+        rel_radio = os.path.relpath(radio, repo_root).replace(os.sep, "/")
+        rel_m = os.path.relpath(manifest_path, repo_root).replace(os.sep, "/")
+        diff = subprocess.run(["git", "-C", repo_root, "diff", "--quiet", f"{base_ref}...HEAD", "--", rel_radio],
+                              capture_output=True, text=True)
+        if diff.returncode not in (0, 1):
+            bad(f"version rule could not run: git diff against {base_ref} failed: {diff.stderr.strip()}")
+        elif diff.returncode == 1:
+            exists = subprocess.run(["git", "-C", repo_root, "cat-file", "-e", f"{base_ref}:{rel_m}"],
+                                    capture_output=True)
+            if exists.returncode == 0:
+                old = subprocess.run(["git", "-C", repo_root, "show", f"{base_ref}:{rel_m}"],
+                                     capture_output=True, text=True)
+                try:
+                    old_v = json.loads(old.stdout).get("version") if old.returncode == 0 else None
+                except ValueError:
+                    old_v = None
+
+                def key(v):
+                    return tuple(int(x) for x in v.split(".")) if isinstance(v, str) and VERSION_RE.match(v) else None
+                if key(old_v) is None:
+                    bad(f"version rule could not run: no readable version in {base_ref}:{rel_m}")
+                elif key(version) is not None and key(version) <= key(old_v):
+                    bad(f"radio/ changed but 'version' did not go up (was {old_v})")
+            # A theme that is new against the base has no earlier version to compare with.
+    return tid
+
+
+def run(paths, suite, base_ref, repo_root, no_luac=False, quiet=False, suite_root=None, internals=True):
+    problems, seen = [], {}
+    luac = None
+    if not no_luac:
+        luac = shutil.which(SUITES[suite]["luac"])
+        if not luac:
+            problems.append(f"{SUITES[suite]['luac']} is not on the PATH, so the Lua syntax check cannot run "
+                            "(install it, or pass --no-luac to run the other checks alone)")
+    elif not quiet:
+        print("NOTE: --no-luac -- the Lua syntax check did NOT run")
+    if not suite_root and not quiet:
+        print("NOTE: no --suite-root -- translation keys were NOT checked against the suite's table")
+    for folder in paths:
+        tid = check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root, internals)
+        if tid:
+            if tid in seen:
+                problems.append(f"{tid}: id used twice ({seen[tid]} and {folder})")
+            seen[tid] = folder
+    if not quiet:
+        for p in problems:
+            print("RED  " + p)
+        print(f"{len(paths)} theme(s) checked, {len(problems)} problem(s)")
+    return problems
+
+
+def write_png(path, w, h, pad=0):
+    """A valid, decodable PNG of w x h (all transparent), optionally padded past its IEND."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+    raw = (b"\x00" + b"\x00" * (w * 4)) * h
+    data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+    with open(path, "wb") as f:
+        f.write(data + b"\0" * pad)
+
+
+INIT_LUA = ('local init = {\n  name = "Sample",\n  preflight = "preflight.lua",\n'
+            '  inflight = "inflight.lua",\n  postflight = "postflight.lua",\n'
+            '  configure = "configure.lua",\n  -- title = "Not code",  (a comment is not looked at)\n'
+            '  pages = { { id = "look", title = "@i18n(widgets.dashboard.sample)@" } },\n}\nreturn init\n')
+
+
+def make_fixture(root, tid="sample"):
+    t = os.path.join(root, "themes", tid)
+    os.makedirs(os.path.join(t, "radio"))
+    with open(os.path.join(t, "radio", "init.lua"), "w", newline="\n") as f:
+        f.write(INIT_LUA)
+    for mod in ("preflight", "inflight", "postflight"):
+        with open(os.path.join(t, "radio", mod + ".lua"), "w", newline="\n") as f:
+            # What the contract offers is accepted, and a comment is not code.
+            f.write("local suite = ...\n-- rfsuite.require, loadScript and _G are not for a theme\n"
+                    "local C = suite.load(\"require.lua\")\nlocal pick = rfsuite.batteryPick\n"
+                    "return { layout = {}, boxes = {} }\n")
+    # Both accepted marker forms in double-quoted strings; a marker in a comment is not code; a unit
+    # is not text a pilot reads as a word.
+    with open(os.path.join(t, "radio", "inflight.lua"), "w", newline="\n") as f:
+        f.write('-- @i18n(not|code)@\n'
+                'local title = "@i18n(widgets.dashboard.sample)@"\n'
+                'local upper = "@i18n(widgets.dashboard.sample):upper()@ / @i18n(widgets.dashboard.sample)@"\n'
+                'return { layout = {}, boxes = { { type = "text", title = title, unit = "V" } } }\n')
+    # configure.lua names keys with an English fallback, by the suite's contract.
+    with open(os.path.join(t, "radio", "configure.lua"), "w", newline="\n") as f:
+        f.write('return { { key = "warn", label = "widgets.dashboard.warning", fallback = "Warning" } }\n')
+    manifest = {"schema": 1, "id": tid, "name": "Sample", "description": "A test theme.",
+                "version": "1.0.0", "maintainers": ["octocat"],
+                "suite": {"tested": ["snapshot/0.3.0", "release/2.3.0-RC2"]},
+                "resolutions": ["800x480", "480x320"], "languages": ["en", "de"], "licence": "GPL-3.0-only"}
+    with open(os.path.join(t, "theme.json"), "w") as f:
+        json.dump(manifest, f)
+    for phase in ALWAYS:
+        write_png(os.path.join(t, "screenshots", phase + ".png"), 800, 480)
+    write_png(os.path.join(t, "screenshots", "settings-small.png"), 480, 320)
+    return t
+
+
+def self_test():
+    """A green fixture, then one mutation per rule; each must turn red WITH its own message."""
+    def edit_manifest(t, **changes):
+        p = os.path.join(t, "theme.json")
+        with open(p) as f:
+            m = json.load(f)
+        for k, v in changes.items():
+            if v is None:
+                m.pop(k, None)
+            else:
+                m[k] = v
+        with open(p, "w") as f:
+            json.dump(m, f)
+
+    def edit_init(t, old, new):
+        p = os.path.join(t, "radio", "init.lua")
+        with open(p) as f:
+            s = f.read()
+        assert old in s
+        with open(p, "w", newline="\n") as f:
+            f.write(s.replace(old, new))
+
+    def rename_dir(t, a, b):
+        os.rename(os.path.join(t, *a.split("/")), os.path.join(t, *b.split("/")))
+
+    # label -> (mutation, a fragment the red message must contain)
+    mutations = {
+        "missing field": (lambda t: edit_manifest(t, licence=None), "has no 'licence'"),
+        "wrong field type": (lambda t: edit_manifest(t, licence=[]), "'licence' must be a str"),
+        "non-string resolution": (lambda t: edit_manifest(t, resolutions=[{}, "800x480"]), "not one this suite supports"),
+        "id differs from folder": (lambda t: edit_manifest(t, id="other"), "differs from the folder name"),
+        "bad version": (lambda t: edit_manifest(t, version="1.0"), "MAJOR.MINOR.PATCH"),
+        "maintainer with @": (lambda t: edit_manifest(t, maintainers=["@octocat"]), "GitHub handle"),
+        "unsupported resolution": (lambda t: edit_manifest(t, resolutions=["320x240"]), "not one this suite supports"),
+        "no tested version": (lambda t: edit_manifest(t, suite={"tested": []}), "suite.tested"),
+        "tested version is a branch name": (lambda t: edit_manifest(t, suite={"tested": ["master"]}), "suite.tested"),
+        "path into shipped themes": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local c = loadScript(rfsuite.paths.core .. "/widgets/dashboard/themes/x/common.lua")\n'), "shipped-theme folder"),
+        "the suite's own table": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local s = rfsuite.session\n'), "own table `rfsuite`"),
+        "a file loader": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local c = loadScript("/x.lua")\n'), "a file loader of its own"),
+        "a global": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            '_G.mine = 1\n'), "the global table"),
+        "the environment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local l = _ENV.load\n'), "the global table"),
+        "tested version without tag prefix": (lambda t: edit_manifest(t, suite={"tested": ["0.3.0"]}), "suite.tested"),
+        "no languages": (lambda t: edit_manifest(t, languages=None), "has no 'languages'"),
+        "languages without en": (lambda t: edit_manifest(t, languages=["de"]), "must include 'en'"),
+        "bad language code": (lambda t: edit_manifest(t, languages=["en", "German"]), "language codes"),
+        "old licence value": (lambda t: edit_manifest(t, licence="GPL-3.0-or-later"), "'licence' must be one of"),
+        "screenshot missing": (lambda t: os.remove(os.path.join(t, "screenshots", "inflight.png")), "screenshots/inflight.png is missing"),
+        "screenshot wrong size": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 272), "not the size of a declared"),
+        "phase screenshots of two sizes": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 320), "of one screen size"),
+        "screenshot too big": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 800, 480, SHOT_LIMIT), "over the"),
+        "screenshot corrupt header": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "r+b").write(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x03\x20\0\0\x01\xe0\x08\x06\0\0\0\0\0\0\0"), "not a valid PNG"),
+        "screenshot in a sub-folder": (lambda t: write_png(os.path.join(t, "screenshots", "480x320", "inflight.png"), 480, 320), "PNG files only"),
+        "screenshot name not lower case": (lambda t: write_png(os.path.join(t, "screenshots", "Extra.png"), 800, 480), "PNG files only"),
+        "plain title": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local b = { title = "Voltage" }\n'), "'title' is plain text"),
+        "plain label in init.lua": (lambda t: edit_init(t, 'title = "@i18n(widgets.dashboard.sample)@"', 'label = "Look"'), "'label' is plain text"),
+        "stray file in theme folder": (lambda t: open(os.path.join(t, "notes.txt"), "w").close(), "does not belong"),
+        "compiled chunk": (lambda t: open(os.path.join(t, "radio", "extra.lua"), "wb").write(b"\x1bLua"), "compiled Lua chunk"),
+        "radio too big": (lambda t: open(os.path.join(t, "radio", "big.bin"), "wb").write(b"\0" * (RADIO_LIMIT + 1)), "over the"),
+        "picture larger than screen": (lambda t: write_png(os.path.join(t, "radio", "bg.png"), 1024, 480), "larger than the largest"),
+        "name differs from init.lua": (lambda t: edit_manifest(t, name="Other"), "differs from theme.json"),
+        "file name with backslash": (lambda t: open(os.path.join(t, "radio", "a\\b.lua") if os.name != "nt" else os.path.join(t, "radio", "a:b.lua"), "w").close(), "refuses"),
+        "marker in single quotes": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            "local a = '@i18n(widgets.dashboard.sample)@'\n"), "outside a double-quoted string"),
+        "marker outside any string": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            "-- not a comment once the line breaks\nlocal b = 1 -- \n@i18n(x.y)@\n"), "outside a double-quoted string"),
+        "marker with inline fallback": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local c = "@i18n(widgets.dashboard.sample|Sample)@"\n'), "not one of the two accepted forms"),
+        "marker with ,upper modifier": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local d = "@i18n(widgets.dashboard.sample,upper)@"\n'), "not one of the two accepted forms"),
+        "marker with lower": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local e = "@i18n(widgets.dashboard.sample):lower()@"\n'), "not one of the two accepted forms"),
+        "transform chain after upper": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local m = "@i18n(widgets.dashboard.sample):prefix(\'a:upper\')@"\n'), "not one of the two accepted forms"),
+        "marker running past its string": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local f = "@i18n(widgets.dashboard.sample" .. ")@"\n'), "not one of the two accepted forms"),
+        "marker in upper case": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local g = "@I18N(widgets.dashboard.sample)@"\n'), "not written in lower case"),
+        "single-quoted marker after a \\z string": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local h = "prefix\\z\n   "; local i = \'@i18n(widgets.dashboard.sample)@\'\n'),
+            "outside a double-quoted string"),
+        "reserved id": (lambda t: (rename_dir(os.path.dirname(t), "sample", "aux"), edit_manifest(os.path.join(os.path.dirname(t), "aux"), id="aux")), "Windows reserves"),
+    }
+    failures = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        base = make_fixture(os.path.join(tmp, "green"))
+        green = run([base], "edgetx", None, tmp, no_luac=True, quiet=True)
+        if green:
+            print("FAIL the green fixture is red: " + "; ".join(green))
+            failures += 1
+        for label, (mutate, expect) in mutations.items():
+            root = os.path.join(tmp, re.sub(r"\W+", "_", label))
+            t = make_fixture(root)
+            try:
+                mutate(t)
+            except OSError as e:
+                print(f"SKIP {label}: this file system refuses the fixture ({e})")
+                continue
+            folder = t if os.path.isdir(t) else os.path.join(os.path.dirname(t), "aux")
+            found = run([folder], "edgetx", None, root, no_luac=True, quiet=True)
+            if not any(expect in p for p in found):
+                print(f"FAIL {label}: no red line containing {expect!r} (got: {found})")
+                failures += 1
+        # The key check calls the suite's resolver code. Here a stand-in that knows one key proves
+        # the plumbing: a known key passes, an unknown one is named, a missing resolver is red. The
+        # real resolvers are the controls run against suite checkouts (the repository's CI).
+        suite = os.path.join(tmp, "suite")
+        os.makedirs(os.path.join(suite, ".vscode", "scripts"))
+        os.makedirs(os.path.join(suite, "src", "rfsuite", "i18n"))
+        for lang in ("en", "de", "fr", "es"):
+            with open(os.path.join(suite, "src", "rfsuite", "i18n", lang + ".lua"), "w") as f:
+                f.write("return {}\n")
+        with open(os.path.join(suite, ".vscode", "scripts", "resolve_i18n_tags.py"), "w") as f:
+            f.write("\n".join([
+                "TABLES = {",
+                "    'en': {'widgets': {'dashboard': {'sample': 'Sample'}}},",
+                "    'de': {'widgets': {'dashboard': {'sample': 'Beispiel'}}},",
+                "    'fr': {'widgets': {'dashboard': {'sample': {'english': 'Sample', 'translation': 'Sample',",
+                "                                                'needs_translation': True}}}},",
+                "    'es': {'widgets': {'dashboard': {}}},",
+                "}",
+                "def load_translations(path):",
+                "    return TABLES[path.stem]",
+                "def resolve_key(tree, dotted):",
+                "    node = tree",
+                "    for part in dotted.split('.'):",
+                "        if not isinstance(node, dict) or part not in node:",
+                "            return None",
+                "        node = node[part]",
+                "    if isinstance(node, dict):",
+                "        node = node.get('translation') or node.get('english')",
+                "    return (node, None) if isinstance(node, str) else None",
+                ""]))
+        key_cases = 0
+        root = os.path.join(tmp, "keys_green")
+        t = make_fixture(root)
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+        key_cases += 1
+        if found:
+            print(f"FAIL known key: the key check is red ({found})")
+            failures += 1
+        root = os.path.join(tmp, "keys_red")
+        t = make_fixture(root)
+        open(os.path.join(t, "radio", "preflight.lua"), "a").write('local z = "@i18n(widgets.dashboard.nowhere)@"\n')
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+        key_cases += 1
+        if not any("'widgets.dashboard.nowhere' is not in the suite's English table" in p for p in found):
+            print(f"FAIL unknown key: not named (got: {found})")
+            failures += 1
+        # A marker continued over a line break with \z is valid Lua and an accepted marker; a
+        # marker in a comment is not code and is not looked up; a .LUA file is read like .lua.
+        root = os.path.join(tmp, "keys_edges")
+        t = make_fixture(root)
+        open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local j = "prefix \\z\n    @i18n(widgets.dashboard.sample)@"\n'
+            '-- @i18n(widgets.dashboard.nowhere)@\n')
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+        key_cases += 1
+        if found:
+            print(f"FAIL \\z marker or commented marker: red ({found})")
+            failures += 1
+        root = os.path.join(tmp, "keys_upper_ext")
+        t = make_fixture(root)
+        open(os.path.join(t, "radio", "EXTRA.LUA"), "w").write('return "@i18n(widgets.dashboard.nowhere)@"\n')
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+        key_cases += 1
+        if not any("'widgets.dashboard.nowhere' is not in the suite's English table" in p for p in found):
+            print(f"FAIL unknown key in a .LUA file: not named (got: {found})")
+            failures += 1
+        # Languages: a declared language needs a real translation of every key. The fixture declares
+        # en and de, which is green above; fr marks its entry needs_translation, es lacks the key, it
+        # has no table at all.
+        for lang, expect in (("fr", "language 'fr' is declared, but"),
+                             ("es", "language 'es' is declared, but"),
+                             ("it", "the suite has no table")):
+            root = os.path.join(tmp, "keys_lang_" + lang)
+            t = make_fixture(root)
+            edit_manifest(t, languages=["en", lang])
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+            key_cases += 1
+            if not any(expect in p for p in found):
+                print(f"FAIL language {lang}: no red line containing {expect!r} (got: {found})")
+                failures += 1
+        root = os.path.join(tmp, "keys_noresolver")
+        t = make_fixture(root)
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=os.path.join(tmp, "nosuite"))
+        key_cases += 1
+        if not any("key check could not run" in p for p in found):
+            print(f"FAIL missing resolver: not red (got: {found})")
+            failures += 1
+        # The template a contributor starts from passes the rules as soon as it has its screenshots.
+        template = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "template", "my-theme")
+        if os.path.isdir(template):
+            root = os.path.join(tmp, "template")
+            t = os.path.join(root, "themes", "my-theme")
+            shutil.copytree(template, t)
+            for phase in ALWAYS:
+                write_png(os.path.join(t, "screenshots", phase + ".png"), 800, 480)
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True)
+            key_cases += 1
+            if found:
+                print(f"FAIL template/my-theme is red ({found})")
+                failures += 1
+        root = os.path.join(tmp, "ethos")
+        t = make_fixture(root)
+        edit_manifest(t, resolutions=["480x272"])
+        if not any("not one this suite supports" in p for p in run([t], "ethos", None, root, no_luac=True, quiet=True)):
+            print("FAIL 480x272 on ethos stayed green")
+            failures += 1
+    print(f"self-test: {len(mutations) + 2 + key_cases} cases, {failures} failure(s)")
+    return failures == 0
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--suite", choices=sorted(SUITES))
+    ap.add_argument("--base", help="git ref to compare against for the version rule")
+    ap.add_argument("--no-luac", action="store_true", help="skip the Lua syntax check (says so)")
+    ap.add_argument("--suite-root", help="a checkout of the suite at a tested version: check translation keys")
+    ap.add_argument("--self-test", action="store_true")
+    ap.add_argument("themes", nargs="*", help="theme folders (default: every folder under themes/)")
+    ap.add_argument("--allow-internals", action="store_true",
+                    help="for a theme shipped with the suite, which may use the suite's own files")
+    a = ap.parse_args()
+    if a.self_test:
+        return 0 if self_test() else 1
+    if not a.suite:
+        ap.error("--suite is required")
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+    paths = a.themes
+    themes_dir = os.path.join(repo_root, "themes")
+    if not paths and os.path.isdir(themes_dir):
+        paths = sorted(os.path.join(themes_dir, d) for d in os.listdir(themes_dir)
+                       if os.path.isdir(os.path.join(themes_dir, d)))
+    if not paths:
+        print("no theme folders found")
+        return 0
+    if a.suite_root and not os.path.isdir(a.suite_root):
+        ap.error(f"--suite-root {a.suite_root} is not a folder")
+    return 1 if run(paths, a.suite, a.base, repo_root, no_luac=a.no_luac, suite_root=a.suite_root,
+                    internals=not a.allow_internals) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

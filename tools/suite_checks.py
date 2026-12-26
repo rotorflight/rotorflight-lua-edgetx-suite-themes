@@ -1,0 +1,340 @@
+#!/usr/bin/env python3
+"""Runs the suite's own checks on the themes a change adds or touches (CI job 2, CI.md).
+
+    python3 tools/suite_checks.py --suite edgetx --base origin/master   # themes changed since base
+    python3 tools/suite_checks.py --suite edgetx                        # every theme
+    python3 tools/suite_checks.py --suite edgetx --against-tag snapshot/0.4.0 --report out.json
+                                                                        # every theme at a new release
+    python3 tools/suite_checks.py --suite edgetx --suite-checkout DIR   # reuse a clone of the suite
+    python3 tools/suite_checks.py --suite edgetx --no-measure           # everything but the cost (says so)
+
+`suite.tested` lists the suite's release tags in full (snapshot/0.3.0); each must exist on the
+suite's remote. The suite is checked out at that tag:
+
+  * at every listed tag: the translation keys and the declared languages (lint_themes.py
+    --suite-root);
+  * at the newest listed tag: EdgeTX bin/themes/validate.lua for every declared resolution, and
+    the instruction cost through bin/accounting/measure.lua (tools/measure_theme.lua) at every
+    declared resolution, red above the limit and red when the theme's preflight module did not
+    load. A tool the tagged suite does not have yet is not run, and that is printed.
+
+A change under tools/ or .github/ checks every theme; with no theme in the repository, it checks
+a fixture made from the suite's own `rfstatus` theme at the newest release tag, so a change to
+the checks is run before it is merged.
+
+With --against-tag, every theme is checked at that tag whatever its `suite.tested` says (the run
+after a new suite release); --report writes the red lines per theme as JSON for the job that
+opens the issue. That job runs no theme code.
+
+Exit status 0 when everything checked is green (including "no theme changed"), 1 when anything
+is red, 2 on a usage error. Needs git, python3 and lua5.3 (EdgeTX); Linux or macOS.
+"""
+
+import argparse
+import json
+import os
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.dirname(HERE)
+SUITES = {
+    "edgetx": {"url": "https://github.com/rotorflight/rotorflight-lua-edgetx-suite.git", "limit": 16200,
+               "validate": "bin/themes/validate.lua", "measure": "bin/accounting/measure.lua",
+               "shipped": "src/rfsuite/widgets/dashboard/themes"},
+    "ethos": {"url": "https://github.com/rotorflight/rotorflight-lua-ethos-suite.git", "limit": 20000,
+              "validate": None, "measure": "bin/perf/verify_instruction_budget.lua",
+              "shipped": "src/rfsuite/widgets/dashboard/themes"},
+}
+TAG_PREFIXES = ("snapshot/", "release/")
+RESOLUTION_RE = re.compile(r"^\d+x\d+$")
+# The widget zone each declared resolution is measured at. 800x480 keeps the zone the suite's own
+# measurement uses (so the row compares with the suite's rows); the smaller screens are measured at
+# their full size, the largest zone a widget can have there.
+MEASURE_ZONE = {"800x480": None, "480x320": "480x320", "480x272": "480x272",
+                "640x360": "640x360"}
+# Changes to these paths change the checks themselves: every theme is checked, or the fixture.
+TOOLING = ("tools/", ".github/")
+# The suite theme a tooling change is checked with while the repository has no theme of its own.
+FIXTURE_SOURCE = "rfstatus"
+# A release that has the theme contract ships a theme written for it as a test file; that one is taken
+# where it is there, since it is what a theme here has to look like.
+CONTRACT_FIXTURE = "bin/themes/fixtures/srb-rc"
+UNDER_TEST = "under-test"
+# The header measure.lua prints above its report table; theme code runs before it.
+REPORT_HEADER_RE = re.compile(r"^\s+row\s+measured\s+target\s+margin\s*$", re.M)
+
+
+def git(*args, cwd=None, check=True):
+    r = subprocess.run(["git", *args], cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if check and r.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} failed: {r.stderr.strip()}")
+    return r
+
+
+def tag_version(tag):
+    return tag.split("/", 1)[1] if "/" in tag else tag
+
+
+def version_key(v):
+    """Orders 2.3.0-RC2 before 2.3.0-RC10 before 2.3.0; numbers in a suffix compare as numbers."""
+    m = re.match(r"^(\d+)\.(\d+)\.(\d+)(?:-(.*))?$", v)
+    if not m:
+        return (0, 0, 0, 0, ())
+    suffix = tuple((0, int(p), "") if p.isdigit() else (1, 0, p) for p in re.findall(r"\d+|[^\d.]+", m.group(4) or ""))
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), 0 if m.group(4) else 1, suffix)
+
+
+def remote_release_tags(url):
+    out = git("ls-remote", "--tags", "--refs", url).stdout.split("\n")
+    tags = [line.split("refs/tags/", 1)[1] for line in out if "refs/tags/" in line]
+    return [t for t in tags if t.startswith(TAG_PREFIXES)]
+
+
+def changed_paths(base):
+    # -z: a name with a space or a letter outside ASCII comes as it is, not quoted.
+    return [p for p in git("diff", "--name-only", "-z", f"{base}...HEAD", cwd=REPO_ROOT).stdout.split("\0") if p]
+
+
+def changed_themes(paths):
+    ids = sorted({p.split("/")[1] for p in paths if p.startswith("themes/") and p.count("/") >= 2})
+    return [i for i in ids if os.path.isdir(os.path.join(REPO_ROOT, "themes", i))]
+
+
+def all_themes():
+    d = os.path.join(REPO_ROOT, "themes")
+    if not os.path.isdir(d):
+        return []
+    return sorted(i for i in os.listdir(d) if os.path.isdir(os.path.join(d, i)))
+
+
+def completed_output(output, token):
+    """The measurement's output up to its completion line, or None when that line is not the
+    last one. measure_theme.lua prints it after measure.lua has returned, with a token the theme
+    cannot read, so output a theme printed before ending the process early does not count."""
+    lines = output.rstrip("\n").split("\n")
+    if lines[-1] != f"MEASUREMENT COMPLETE {token}":
+        return None
+    return "\n".join(lines[:-1]) + "\n"
+
+
+def report_row(output, name):
+    """(figure, the row's text after the figure) of row `name` in measure.lua's report table, or
+    None. Only lines after the last report header count, and there must be exactly one such row."""
+    if output is None:
+        return None
+    heads = list(REPORT_HEADER_RE.finditer(output))
+    if not heads:
+        return None
+    rows = re.findall(r"^\s+" + re.escape(name) + r"\s+(\d+)\s+(.*)$", output[heads[-1].end():], re.M)
+    return (int(rows[0][0]), rows[0][1]) if len(rows) == 1 else None
+
+
+def refs_part(text):
+    m = re.search(r"worst pass \d+ \+ sweep \d+ over \d+ refs", text)
+    return m.group(0) if m else None
+
+
+def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, against=None, shipped=False):
+    cfg = SUITES[suite]
+    folder = folder or os.path.join(REPO_ROOT, "themes", tid)
+    try:
+        with open(os.path.join(folder, "theme.json"), encoding="utf-8") as f:
+            manifest = json.load(f)
+        tested = [v for v in manifest["suite"]["tested"] if isinstance(v, str)]
+        resolutions = [r for r in manifest["resolutions"] if isinstance(r, str) and RESOLUTION_RE.match(r)]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+        red.append(f"{tid}: theme.json cannot be read for the suite checks ({e}); job 1 names the cause")
+        return
+    if against:
+        tested = [against]
+    resolved = []
+    for tag in tested:
+        if tag in tags:
+            resolved.append(tag)
+        else:
+            red.append(f"{tid}: suite.tested names {tag}, which is not a release tag of the suite")
+    if not resolved:
+        return
+    resolved.sort(key=lambda t: version_key(tag_version(t)))
+    newest = resolved[-1]
+    if not os.path.isdir(os.path.join(folder, "radio")):
+        red.append(f"{tid}: radio/ is missing; job 1 names the cause")
+        return
+    with tempfile.TemporaryDirectory() as tmp:
+        # The suite's tools take a theme folder's name as its id, so the theme is given to them
+        # under its id rather than as `radio/`.
+        radio = os.path.join(tmp, tid)
+        shutil.copytree(os.path.join(folder, "radio"), radio, symlinks=False)
+        for tag in resolved:
+            git("checkout", "-q", "--force", f"refs/tags/{tag}", cwd=checkout)
+            print(f"{tid}: suite {tag}: translation keys and languages")
+            r = subprocess.run([sys.executable, os.path.join(HERE, "lint_themes.py"), "--suite", suite, "--no-luac",
+                                "--suite-root", checkout, *(["--allow-internals"] if shipped else []), folder],
+                               capture_output=True, text=True)
+            reds = [line[5:] for line in r.stdout.splitlines() if line.startswith("RED  ")]
+            red.extend(f"{line} (suite {tag})" for line in reds)
+            if r.returncode not in (0, 1) or (r.returncode == 1) != bool(reds) or "theme(s) checked" not in r.stdout:
+                red.append(f"{tid}: the theme rules did not complete at {tag} (exit {r.returncode}): "
+                           f"{(r.stdout + r.stderr).strip()[-300:]}")
+            if tag != newest:
+                continue
+            if cfg["validate"]:
+                if os.path.isfile(os.path.join(checkout, cfg["validate"])):
+                    for res in resolutions:
+                        print(f"{tid}: suite {tag}: {cfg['validate']} --size {res}")
+                        r = subprocess.run(["lua5.3", cfg["validate"], radio, "--size", res], cwd=checkout,
+                                           capture_output=True, text=True)
+                        print(r.stdout.rstrip())
+                        if r.returncode != 0:
+                            red.append(f"{tid}: {cfg['validate']} is red at {res} (suite {tag}, exit {r.returncode})")
+                else:
+                    print(f"{tid}: suite {tag} has no {cfg['validate']}; not run")
+            if not measure:
+                print(f"{tid}: --no-measure -- the instruction cost was NOT measured")
+                continue
+            if not os.path.isfile(os.path.join(checkout, cfg["measure"])):
+                print(f"{tid}: suite {tag} has no {cfg['measure']}; instruction cost not measured")
+                continue
+            if suite != "edgetx":
+                red.append(f"{tid}: suite {tag} has {cfg['measure']}, and this repository does not run it yet")
+                continue
+            for res in resolutions:
+                measure_once(tid, radio, checkout, tag, res, red)
+
+
+def measure_once(tid, radio, checkout, tag, res, red):
+    """One run of measure.lua with the theme copied in, at the zone for `res`."""
+    cfg = SUITES["edgetx"]
+    target = os.path.join(checkout, cfg["shipped"], UNDER_TEST)
+    if os.path.exists(target):
+        red.append(f"{tid}: the suite at {tag} already has a theme folder named {UNDER_TEST}")
+        return
+    zone = MEASURE_ZONE.get(res)
+    args = ["lua5.3", os.path.join(HERE, "measure_theme.lua"), radio, tid] + ([zone] if zone else [])
+    token = secrets.token_hex(16)
+    try:
+        shutil.copytree(radio, target)
+        print(f"{tid}: suite {tag}: instruction cost at {res} (zone {zone or '800x458, as the suite measures'})")
+        r = subprocess.run(args, cwd=checkout, input=token + "\n", capture_output=True, text=True)
+    finally:
+        shutil.rmtree(target, ignore_errors=True)
+    done = completed_output(r.stdout, token)
+    if done is None or r.returncode != 0:
+        red.append(f"{tid}: the measurement at {res} did not complete (suite {tag}, exit {r.returncode}): "
+                   f"{(r.stdout + r.stderr).strip()[-400:]}")
+        return
+    loaded = done.rstrip("\n").split("\n")[-1]
+    if loaded != f"THEME LOADED {token}":
+        red.append(f"{tid}: the theme's preflight module did not load in the measurement at {res}, so the "
+                   f"widget measured the Default theme in its place (suite {tag})")
+        return
+    row = report_row(done, "theme." + UNDER_TEST)
+    if row is None:
+        red.append(f"{tid}: the measurement at {res} has no single row for the theme (suite {tag})")
+        return
+    default = report_row(done, "theme.default")
+    if default and refs_part(row[1]) and refs_part(row[1]) == refs_part(default[1]):
+        # Only a note: a theme close to Default can cost exactly what Default costs.
+        print(f"{tid}: NOTE the row at {res} equals the Default theme's ({refs_part(row[1])}); "
+              "the theme loaded, so this is its own cost")
+    cost = row[0]
+    print(f"{tid}: preflight worst pass plus one full sweep at {res} = {cost} instructions "
+          f"(limit {cfg['limit']})")
+    if cost > cfg["limit"]:
+        red.append(f"{tid}: {cost} instructions at {res}, over the limit of {cfg['limit']} (suite {tag})")
+
+
+def make_fixture(checkout, tag, tmp):
+    """(folder, shipped): a theme folder made from the suite's CONTRACT_FIXTURE at `tag`, or from its
+    shipped FIXTURE_SOURCE theme where the release has none, with a manifest and blank screenshots:
+    what a tooling change is checked with when no theme exists here."""
+    git("checkout", "-q", "--force", f"refs/tags/{tag}", cwd=checkout)
+    src = os.path.join(checkout, CONTRACT_FIXTURE)
+    shipped = not os.path.isdir(src)
+    if shipped:
+        src = os.path.join(checkout, SUITES["edgetx"]["shipped"], FIXTURE_SOURCE)
+    print(f"the fixture is {os.path.relpath(src, checkout)} at {tag}")
+    folder = os.path.join(tmp, "fixture")
+    shutil.copytree(src, os.path.join(folder, "radio"))
+    name = None
+    with open(os.path.join(folder, "radio", "init.lua"), encoding="utf-8") as f:
+        m = re.search(r'name\s*=\s*"([^"]+)"', f.read())
+        name = m.group(1) if m else "Fixture"
+    manifest = {"schema": 1, "id": "fixture", "name": name, "description": "Fixture for a tooling change.",
+                "version": "1.0.0", "maintainers": ["fixture"], "suite": {"tested": [tag]},
+                "resolutions": ["800x480"], "languages": ["en"], "licence": "GPL-3.0-only"}
+    with open(os.path.join(folder, "theme.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f)
+    sys.path.insert(0, HERE)
+    import lint_themes
+    for phase in ("preflight", "inflight", "postflight"):
+        lint_themes.write_png(os.path.join(folder, "screenshots", phase + ".png"), 800, 480)
+    return folder, shipped
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--suite", choices=sorted(SUITES), required=True)
+    ap.add_argument("--base", help="git ref: check only the themes changed since it")
+    ap.add_argument("--against-tag", help="check every theme at this suite release tag")
+    ap.add_argument("--report", help="write the red lines per theme to this JSON file")
+    ap.add_argument("--suite-checkout", help="an existing clone of the suite to use (default: clone one)")
+    ap.add_argument("--no-measure", action="store_true", help="skip the instruction measurement (says so)")
+    a = ap.parse_args()
+    if a.against_tag and a.base:
+        ap.error("--against-tag checks every theme; it takes no --base")
+    tooling = False
+    if a.base:
+        paths = changed_paths(a.base)
+        tooling = any(p.startswith(TOOLING) for p in paths)
+        themes = all_themes() if tooling else changed_themes(paths)
+        if tooling:
+            print("the change touches tools/ or .github/: every theme is checked")
+    else:
+        themes = all_themes()
+    if not themes and not tooling:
+        print("no theme added or changed; nothing for the suite checks to do")
+        return 0
+    url = SUITES[a.suite]["url"]
+    checkout = a.suite_checkout or os.path.join(REPO_ROOT, ".suite-checkout")
+    if not os.path.isdir(os.path.join(checkout, ".git")):
+        git("clone", "-q", "--filter=blob:none", "--no-checkout", url, checkout)
+    tags = remote_release_tags(url)
+    git("fetch", "-q", "--force", url, *[f"refs/tags/{t}:refs/tags/{t}" for t in tags], cwd=checkout)
+    if a.against_tag and a.against_tag not in tags:
+        ap.error(f"{a.against_tag} is not a release tag of the suite")
+    red, per_theme = [], {}
+    with tempfile.TemporaryDirectory() as tmp:
+        if not themes:
+            if a.suite != "edgetx":
+                print("no theme in the repository, and no fixture for this suite yet: the tooling change "
+                      "was NOT run against a theme")
+                return 0
+            newest = max(tags, key=lambda t: version_key(tag_version(t)))
+            print("no theme in the repository: checking a fixture made from a theme of the suite")
+            folder, shipped = make_fixture(checkout, newest, tmp)
+            folders = [("fixture", folder)]
+        else:
+            shipped = False
+            folders = [(tid, None) for tid in themes]
+        for tid, folder in folders:
+            before = len(red)
+            check_theme(tid, a.suite, checkout, tags, red, measure=not a.no_measure, folder=folder,
+                        against=a.against_tag, shipped=shipped)
+            per_theme[tid] = red[before:]
+    for line in red:
+        print("RED  " + line)
+    print(f"{len(folders)} theme(s) checked against the suite, {len(red)} problem(s)")
+    if a.report:
+        with open(a.report, "w", encoding="utf-8") as f:
+            json.dump({"suite": a.suite, "tag": a.against_tag, "themes": per_theme}, f, indent=1)
+    return 1 if red else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

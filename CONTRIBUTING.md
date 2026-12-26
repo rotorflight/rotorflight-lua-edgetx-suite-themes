@@ -1,0 +1,211 @@
+# Contributing a theme
+
+Thank you for sharing a theme. Where this page says what the updater does with a theme, it
+describes the planned theme step; until that is released, themes are installed by hand (README).
+
+The rules below are kept short on purpose. Each one exists
+because a pilot installs your theme on a radio with little memory and a hard limit on how much
+work a widget may do per frame.
+
+The facts about the suite (paths, screen sizes, language tables, contract pages) are in the table
+in [README.md](README.md).
+
+## Layout
+
+```
+themes/<id>/
+  theme.json            the manifest (THEME_JSON.md)
+  README.md             optional: what the theme shows, its settings, a short change log
+  radio/                exactly what goes onto the radio, nothing else
+    init.lua
+    preflight.lua
+    inflight.lua
+    postflight.lua
+    ...                 further modules, configure.lua, icon.png, pictures
+  screenshots/
+    preflight.png
+    inflight.png
+    postflight.png
+    ...                 further screenshots, optional
+```
+
+- `radio/` is copied into `<user theme folder>/<id>/` on the radio, with its translation markers
+  replaced (see *Text a pilot reads*). Whatever it holds is installed, so keep it to what the
+  theme needs at run time.
+- Nothing outside `theme.json`, `README.md`, `radio/` and `screenshots/` goes in the theme
+  folder.
+- One theme per pull request. A theme's pull request touches only its own theme folder.
+
+## Start from the template
+
+`template/my-theme/` is a small complete theme to copy to `themes/<id>/`: the manifest with every
+field, a page that presents the theme, the three phases of a flight with a file they share, and a
+settings page with one option. To make it yours:
+
+1. Rename the folder to your id, and set `id`, `name`, `description`, `maintainers` and
+   `suite.tested` in `theme.json`. `snapshot/0.0.0` there stands for the release you tested with.
+2. Set the same `name` in `radio/init.lua`, and change the phases to what you want to show.
+3. Take the three screenshots into `screenshots/`. The template has none.
+4. Fill in `README.md`: what each screen shows, the settings, what a pilot should know. It does not
+   repeat what `theme.json` says (maintainer, screen sizes, languages, tested releases).
+
+## What the theme must do
+
+- **Follow the suite's theme contract** (see the README's table). This repository adds no API of
+  its own.
+- **Use only what that contract describes.** The suite's other files are its own and change
+  without notice. So a theme does not use the suite's table `rfsuite` (except
+  `rfsuite.batteryPick`), a file loader such as `loadScript`, or `_G`, and the CI check refuses them.
+  If your theme needs something the contract does not offer, ask for it in the suite's
+  repository.
+- **Lua source only, no compiled chunks.** The EdgeTX suite loads user themes as text only.
+- **English code.** Identifiers and comments are written in English.
+- **Every text a pilot reads is a translation marker** (see *Text a pilot reads*), so the theme
+  can be shown in every language the suite has.
+- **Work on every screen size it declares.** The suite does not stop a pilot from selecting a
+  theme on a screen it was not made for. If a layout only works at one size, declare only that
+  size.
+- **Stay inside the instruction budget** (see *Instruction budget* below).
+- **Load your own files with the loader the suite hands your theme**, `suite.load("file.lua")`. It
+  knows the folder the theme is installed in, so no path is written into the theme.
+- **No globals and no file writes.** The suite loads and saves the theme's settings for you; the
+  contract says how a settings page gets and stores them.
+- **Release what you load.** Pictures and modules that only one phase needs should be loaded by
+  that phase, not kept for the whole session.
+
+## Text a pilot reads
+
+Every title, label and other text on screen is a **translation marker** that names a text in the
+suite's language tables (the table in the README says where they are). The updater replaces every
+marker with the text in the pilot's language while it installs the theme, so the theme reads in
+the same language as the suite around it. Numbers and units (`"V"`, `"%"`) are not text in this
+sense. A settings page (`configure.lua`) names its labels the same way.
+
+- **Two forms, inside one double-quoted Lua string:** `"@i18n(<key>)@"`, and
+  `"@i18n(<key>):upper()@"` for the text in capitals, for example
+  `title = "@i18n(widgets.dashboard.fields.current_title)@"`. A marker may stand inside a longer
+  string. No other form is accepted. Capitals are made when the marker is replaced, which handles
+  every language; Lua's `string.upper` on the radio does not (it leaves letters with accents or umlauts small).
+- **Every key must exist in the suite's English table at every release listed in
+  `suite.tested`.** CI checks this against each of them (see [CI.md](CI.md)). A theme cannot add
+  keys of its own: it uses the texts the suite already has. A text the suite has no key for needs
+  a pull request to the suite first.
+- **`languages` in `theme.json` lists the languages the theme is fully translated in**, always
+  including `en`. CI checks that every key has a real translation in each of them, at every
+  listed release. In any other language the updater installs the theme in English and says so.
+- **A hand install shows the markers as they are**, because nothing replaces them on the way to the radio (see
+  the README).
+- **To test a theme and take its screenshots**, replace the markers the way the suite's own build
+  does: in a checkout of the suite at a tested release tag, run its resolver on a **copy** of
+  `radio/` (it rewrites the files in place), with the English table:
+
+  ```
+  python3 .vscode/scripts/resolve_i18n_tags.py --json src/rfsuite/i18n/en.lua --root <copy of radio/>
+  ```
+
+  It names every key it cannot find. Install that copy on the radio or in the simulator.
+
+## Instruction budget
+
+A widget that takes too long per call is stopped by the radio. CI measures each theme with the
+suite's own tool, at the newest release in `suite.tested`, wherever that release has the tool,
+the way the suite measures its own themes: the theme in its preflight phase, at every screen size
+the theme declares ([CI.md](CI.md)).
+
+The tool is `bin/accounting/measure.lua`, and the theme's row (its worst pass plus one full
+sweep) must stay at or below **16 200** instructions, the target the suite gives its own shipped
+author themes. The other phases are not measured by CI: run the theme on a radio or in the
+simulator through every phase, watch for the radio stopping the widget, and say in the pull
+request which phases ran (the template asks). A phase you could not run is named there, and the
+reviewer runs it before approving.
+
+## Size
+
+| What | Limit |
+| --- | --- |
+| `radio/` in total | 300 KB |
+| One picture in `radio/` | PNG, no larger in either direction than the largest screen size the theme declares |
+| One screenshot | 300 KB |
+
+Every file in `radio/` goes to every radio the theme is installed on, including pictures made
+for other screen sizes. Prefer one set of pictures that scales, or few small ones.
+
+## Screenshots
+
+Every theme has screenshots, so a pilot can see it before installing it, in this repository and
+in the updater.
+
+- **Three are required**, one per phase: `screenshots/preflight.png`, `screenshots/inflight.png`
+  and `screenshots/postflight.png`.
+- **One screen size**, any of those the theme declares. Each screenshot is exactly that screen's
+  pixel size (an 800x480 radio gives an 800x480 picture): the whole screen, uncropped and
+  unscaled.
+- **More are welcome** (other sizes, the settings page), as further PNG files in `screenshots/`
+  named in lower case letters, digits and `-`, each the size of a declared screen.
+- Taken with the radio's own screenshot function or the radio system's simulator, with the suite
+  connected to a flight controller or showing realistic values. Say in the pull request which
+  one you used.
+- The radio and the suite set to English, with the theme installed by the updater (or its
+  markers replaced from the English table), so no marker shows in a screenshot.
+- At most 300 KB each.
+
+When a change under `radio/` changes what a screen looks like, update its screenshot in the
+same pull request.
+
+## Tested suite release
+
+`suite.tested` lists the published suite releases this exact version of the theme was run on,
+by their full release tag (`snapshot/0.3.0`, `release/2.3.0-RC2`). Add a release only after you
+have run the theme on it, on a radio or in the simulator. When a new suite release comes out, a
+pull request that only adds the new tag is welcome; CI then runs the suite's checks at that
+release.
+
+## Licence
+
+By contributing you release your theme under the GNU General Public License, version 3
+(`GPL-3.0-only`), the licence of this repository and of the suite. Pictures, fonts and logos in
+your theme must be your own work or licensed for redistribution under compatible terms. A
+manufacturer's or club's logo needs that owner's permission; say in the pull request that you
+have it.
+
+## Pull requests and review
+
+1. Fork, add or change `themes/<id>/`, open a pull request. The template lists what to check.
+2. Both CI jobs must pass: the theme rules and the suite's own checks ([CI.md](CI.md)).
+3. A maintainer of this repository reviews and merges. A merge needs both CI jobs green and one
+   approving review.
+4. **Everybody named in `maintainers` agrees in the pull request**, by being its author or with
+   a review or a comment. That holds for a new theme and for a change to the list.
+5. **A change to an existing theme needs its maintainer's approval**, unless the maintainer is
+   the author of the change. The maintainer approves with a review or a comment on the pull
+   request, and the repository maintainer who merges checks that it is there. If the theme's
+   maintainer does not answer within 30 days, the repository's maintainers may decide.
+
+Every change under `radio/` raises `version` in `theme.json`. The updater uses it to offer an
+update.
+
+A change to the rules, the checks or `tools/` is a pull request of its own, without a theme in
+it.
+
+## Handing a theme over
+
+A maintainer can hand a theme over with a pull request that changes `maintainers` in
+`theme.json`. The new maintainer confirms by approving or commenting on that pull request.
+
+## After a suite release
+
+A theme whose `suite.tested` does not list the release is meant to be shown in the updater as not
+tested with it; nothing is blocked. A run that checks every theme here against a new suite release and
+opens one issue for the themes that fail is planned, and comes once there are themes to check.
+
+## When a theme is retired
+
+A theme is marked `"status": "unmaintained"` by the repository's maintainers when an issue about
+it, the release check's issue included, has had no answer from its maintainer for 60 days. A
+theme that supports only older suite releases on purpose is not unmaintained.
+
+The updater shows an unmaintained theme with a warning. Anybody may then take it over (see
+above) and bring it back to `active`. A theme that has been unmaintained, and fails the checks
+at the newest suite release, for six months is removed from this repository. It remains in the
+history, and radios that already have it keep it; the updater still lists it there as removed
+from the repository and can remove it from the card.

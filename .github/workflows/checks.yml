@@ -1,0 +1,52 @@
+name: Theme checks
+
+# Both jobs are required for a merge (CI.md). No path filter: a required check that does not run
+# blocks the merge, so each job runs on every pull request and says when it has nothing to do.
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y lua5.3
+      - name: Self-test of the theme rules
+        run: python3 tools/lint_themes.py --self-test
+      - name: Theme rules
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            python3 tools/lint_themes.py --suite edgetx --base "origin/$BASE_REF"
+          else
+            python3 tools/lint_themes.py --suite edgetx
+          fi
+
+  suite-checks:
+    name: suite-checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: sudo apt-get update && sudo apt-get install -y lua5.3
+      - name: The suite's own checks at each tested suite version
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "$EVENT" = "pull_request" ]; then
+            python3 tools/suite_checks.py --suite edgetx --base "origin/$BASE_REF"
+          else
+            python3 tools/suite_checks.py --suite edgetx
+          fi

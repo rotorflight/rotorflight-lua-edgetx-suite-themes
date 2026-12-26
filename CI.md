@@ -1,0 +1,112 @@
+# CI checks
+
+Every pull request runs two jobs, and **both are required**: a merge needs both green. Both also
+run on every push to the default branch. Neither uses a path filter: a pull request that changes
+no theme still runs both jobs, and each says so and passes, because a required check that never
+reports would block the merge. A pull request that changes `tools/` or `.github/` changes the
+checks themselves, so the second job then checks every theme (with none yet, a fixture: see
+below) before the change can merge.
+
+Both jobs run on `pull_request` with read-only permissions. The second runs Lua from the pull
+request, so it never runs with a token that can write.
+
+## Job 1: theme rules (`lint`)
+
+`python3 tools/lint_themes.py --suite edgetx --base origin/master`
+
+It reads every theme folder and fails on:
+
+| Check | Rule |
+| --- | --- |
+| Manifest | `theme.json` present and valid; every required field with the right type and form; `id` equal to the folder name; ids unique ([THEME_JSON.md](THEME_JSON.md)) |
+| Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/` |
+| Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
+| Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
+| Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`: what a theme needs comes through the suite's theme contract |
+| Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
+| Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
+| Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
+| Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
+| Version | when `radio/` changed against the base branch, `version` went up |
+
+`init.lua` is read as text, never run: some themes load suite modules from it, so it cannot run
+outside the suite. The job also runs `--self-test`, which builds a valid theme and one broken copy
+per rule (all but the Lua syntax and the raised version, which need a compiler and a base branch), and
+fails unless the valid one passes and every broken one is refused with its own
+message. Without `luac5.3` the check fails rather than skipping the syntax check.
+
+## Job 2: the suite's own checks (`suite-checks`)
+
+For every theme the pull request adds or changes (on a push: every theme), the job checks out the
+suite and runs the suite's own tools on the theme. Nothing of the suite is changed in this
+repository.
+
+The job is `python3 tools/suite_checks.py --suite edgetx --base origin/master`.
+
+**Which suite release.** `suite.tested` names the suite's release tags in full
+(`snapshot/0.3.0`); a tag the suite's repository does not have fails the job. The suite is checked
+out **at that tag**:
+
+- at **every** listed release, the translation keys and the languages:
+  `lint_themes.py --suite-root <checkout>` looks every marker key up in the English table with the
+  suite's own resolver code and fails on every key that is not there, and on every language in
+  `languages` whose table lacks a key (the suite falls back to English for it);
+- at the **newest** listed release, the theme rules and the instruction cost below.
+
+A tag does not move, so the result of a pull request depends only on that pull request. A new
+suite release turns nothing red by itself: a theme is checked against a new version only when a
+pull request adds that version to its `suite.tested`, and if the check fails there, that pull
+request does not merge until the theme is fixed or the version is left out. Open pull requests
+are not affected by a suite release.
+
+| | |
+| --- | --- |
+| Theme rules | from the suite's root, `lua5.3 bin/themes/validate.lua <path to radio/> --size <WxH>` for every declared resolution. It checks the `views` a theme registers, and for a theme that takes full screen (`fullscreen = "theme"`) it builds every phase module and checks its fullscreen duties. A theme that does not take full screen has only its views checked here. |
+| Instruction cost | the theme is copied into the checkout's shipped-theme folder as `under-test` (in the CI run only) and `tools/measure_theme.lua` runs the suite's `bin/accounting/measure.lua` in report mode, once per declared resolution. That row measures what the suite measures for its own themes: the theme selected for the preflight phase, its worst pass plus one full sweep. The job fails when the run does not finish, when the theme's preflight module did not run to the end and return a theme (the widget shows *Default* in place of a theme it cannot load, and the row would then be Default's), and when the `theme.under-test` row is missing or above 16 200. (`--check` cannot be used as it is, because it fails on any theme without a row in `budgets.lua`.) |
+
+A tool the tagged suite does not have yet is not run, and the job says so in its log; every
+published suite release from `snapshot/0.2.0` on has both.
+
+The instruction tool measures shipped themes only, which is why the theme is copied in. The copy
+is loaded from the shipped-theme folder, while a theme from this repository loads its own helper
+files from the user theme folder. The measurement answers user-folder paths from a card
+of its own in the temp directory, which it empties when it starts, so `tools/measure_theme.lua`
+puts the theme onto that card as well, from the first time the card is emptied to the second.
+
+`tools/measure_theme.lua` changes two things in the run and nothing else, and says so here
+because `measure.lua` itself is not written for them:
+
+- **The screen size.** `measure.lua` measures in one widget zone, 800x458, the zone of an
+  800x480 radio. For 800x480 that zone is kept, so the theme's row compares with the suite's own
+  rows. For a smaller screen the scene that measures this theme runs in a zone of that screen's
+  full size (480x320, 480x272), the largest zone a widget can have there. Every other scene keeps
+  the suite's zone, because some of them check a layout made for it. The line that measures the
+  themes is changed before the file is run, and when it is not found exactly once, or the theme's
+  scene did not run at the size, the measurement stops and the job is red. The width of a letter
+  stays that of the 800x480 screen in the suite's stand-in for the radio.
+  A parameter for the size in `measure.lua` itself would be the better instrument, and is a
+  possible later change to the suite.
+- **Whether the theme loaded.** It records that the theme's preflight module ran to the end and
+  returned a table, and prints the answer with the completion line below.
+
+The measurement runs the theme's code in the same Lua process as the tool. The job therefore
+takes only a run that finished: `tools/measure_theme.lua` prints a completion line with a token
+the theme cannot read once the tool has returned, and output without it is red. That guards
+against mistakes and against a theme that ends the run early; it is not a defence against a
+contributor who sets out to deceive the check, which the review is for.
+
+## A change to the checks
+
+A pull request that changes `tools/` or `.github/` runs the second job over every theme in the
+repository. While the repository has no theme yet, the job builds a fixture from a theme in the
+suite at the newest release tag (with a manifest and blank screenshots): the example written for the
+theme contract, `bin/themes/fixtures/srb-rc`, or the shipped `rfstatus` where the release has none,
+which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
+lives only in the CI run; it is never a theme of this repository and never offered to a pilot.
+
+## After a suite release
+
+Planned, and added once there are themes to check: a scheduled run that checks every theme at a new
+suite release, whatever its `suite.tested` says, and opens one issue naming the themes that fail and
+their maintainers. Nothing will be blocked by it: a theme is offered as *not tested with this version*
+until a pull request adds the release to its `suite.tested`.
