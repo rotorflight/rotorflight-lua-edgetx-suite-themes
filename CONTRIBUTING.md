@@ -146,6 +146,7 @@ reviewer runs it before approving.
 | What | Limit |
 | --- | --- |
 | `radio/` in total | 300 KB |
+| Files in `radio/` | 400, Lua source and PNG pictures only, names in printable ASCII |
 | One picture in `radio/` | PNG, no larger in either direction than the largest screen size the theme declares |
 | One screenshot | 300 KB |
 

@@ -24,11 +24,12 @@ It reads every theme folder and fails on:
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
 | Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and no name on `suite` the contract does not have: what a theme needs comes through the suite's theme contract |
 | Contract version | `contract` in `theme.json` and in `radio/init.lua` the same whole number; at each tested suite release (job 2) not above the version that release keeps |
-| Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
+| Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string; not in a comment of several lines, not right after a backslash or an escape of one or two digits |
 | Own texts | `i18n/<language>.json`: valid, no key twice; `en.json` with exactly the `theme.` keys the code uses; no key in another language that English lacks; every key in each language of `languages`; the same `%` sequences in every language |
 | Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
 | Page | `README.md` present and showing the three phase screenshots |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
+| Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, none called `installed.json` (the updater's own record on the card) |
 | Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
 | Version | when `radio/` changed against the base branch, `version` went up |
 

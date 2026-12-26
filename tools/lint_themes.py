@@ -14,6 +14,9 @@ What it checks, per theme folder:
     (THEME_JSON.md), id equal to the folder name and not a name Windows reserves, ids unique;
   * only theme.json, README.md, radio/, screenshots/ and i18n/ in the folder; no symbolic links; no file
     name containing a backslash, a colon or another character a FAT card or Windows refuses;
+  * radio/: Lua source and PNG pictures only (the updater's page serves these files, and a page or a
+    script of another kind would run there), at most RADIO_FILES of them, names in printable ASCII of
+    at most 200 characters, none called installed.json (the updater's own record on the card);
   * radio/: no string naming the suite's shipped-theme folder (`dashboard/themes/`), init.lua
     present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
     every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
@@ -22,7 +25,8 @@ What it checks, per theme folder:
     of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and nothing on
     `suite` or the drawing context that the contract does not have (SUITE_FIELDS);
   * translation markers: every `@i18n(` in a .lua file is one of the two accepted forms,
-    `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string;
+    `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string,
+    not in a comment of several lines and not right after a backslash or an escape of one or two digits;
   * the theme's own texts, i18n/<language>.json: one flat object of key and text per file, no key
     twice, en.json with every `theme.` key the code uses and none it does not, no key in another
     language that English lacks, every key in each language of `languages`, and the same `%`
@@ -112,6 +116,10 @@ LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
 TEXT_FIELD_RE = re.compile(r"(?<![\w.])(title|subtitle|label|text)\s*=\s*$")
 SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
 RADIO_LIMIT = 300 * 1024
+RADIO_FILES = 400
+RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
+# A digit or a backslash the text put in would run into: `\1` followed by a text that starts with 2.
+ESCAPE_BEFORE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\d{1,2})?$")
 SHOT_LIMIT = 300 * 1024
 LICENCES = {"GPL-3.0-only"}
 
@@ -125,6 +133,49 @@ def png_size(path):
     if struct.unpack(">I", head[29:33])[0] != zlib.crc32(head[12:29]) & 0xFFFFFFFF:
         return None
     return struct.unpack(">II", head[16:24])
+
+
+def png_whole(path):
+    """Whether a PNG goes on in whole chunks to its IEND, and ends there."""
+    with open(path, "rb") as f:
+        data = f.read()
+    pos = 8
+    while pos + 12 <= len(data):
+        length, kind = struct.unpack(">I", data[pos:pos + 4])[0], data[pos + 4:pos + 8]
+        pos += 12 + length
+        if kind == b"IEND":
+            return pos == len(data)
+    return False
+
+
+def comment_marker_problems(text):
+    """Red lines for a marker in a long comment (`--[[ ... ]]`). `text` is the source as it stands."""
+    out, i, n = [], 0, len(text)
+    spans = []
+    while i < n:
+        c = text[i]
+        if c in "\"'":
+            j = i + 1
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" else 1
+            i = j + 1
+            continue
+        m = re.match(r"(--)?\[(=*)\[", text[i:i + 80])
+        if m:
+            end = text.find("]" + m.group(2) + "]", i)
+            stop = n if end < 0 else end
+            if m.group(1):
+                spans.append((i, stop))
+            i = stop + 1
+        elif text.startswith("--", i):
+            end = text.find("\n", i)
+            i = n if end < 0 else end
+        else:
+            i += 1
+    for a, b in spans:
+        if MARKER_START in text[a:b].lower():
+            out.append("translation marker in a comment of several lines; write it in a line comment")
+    return out
 
 
 def strip_lua_comments(text):
@@ -215,6 +266,8 @@ def marker_problems(text):
         elif not m or m.end() > span[1]:
             problems.append(f"translation marker is not one of the two accepted forms, "
                             f"@i18n(<key>)@ or @i18n(<key>):upper()@: {shown!r}")
+        elif ESCAPE_BEFORE_RE.search(text[span[0] + 1:pos]):
+            problems.append(f"translation marker right after a backslash or a short number escape: {shown!r}")
         else:
             keys.append((m.group(1), bool(m.group(2))))
     return problems, keys
@@ -303,6 +356,16 @@ def check_keys(markers, suite, suite_root, languages=()):
     return out
 
 
+def no_key_twice(items):
+    """For json.load: an object with a key twice is an error; it would keep the last one silently."""
+    seen = set()
+    for k, _ in items:
+        if k in seen:
+            raise ValueError(f"the key {k!r} stands there twice")
+        seen.add(k)
+    return dict(items)
+
+
 def own_texts(folder):
     """The theme's own texts as {language: {key: text}}, and red lines for files that are not in
     the form the updater reads."""
@@ -310,13 +373,6 @@ def own_texts(folder):
     if not os.path.isdir(base) or os.path.islink(base):
         return tables, out
 
-    def pairs(items):
-        seen = set()
-        for k, _ in items:
-            if k in seen:
-                raise ValueError(f"the key {k!r} stands there twice")
-            seen.add(k)
-        return dict(items)
     for name in sorted(os.listdir(base)):
         rel, path = "i18n/" + name, os.path.join(base, name)
         lang = name[:-5] if name.endswith(".json") else ""
@@ -325,7 +381,7 @@ def own_texts(folder):
             continue
         try:
             with open(path, encoding="utf-8") as f:
-                table = json.load(f, object_pairs_hook=pairs)
+                table = json.load(f, object_pairs_hook=no_key_twice)
         except ValueError as e:
             out.append(f"{rel} cannot be read as JSON in UTF-8: {e}")
             continue
@@ -429,7 +485,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         return None
     try:
         with open(manifest_path, encoding="utf-8") as f:
-            m = json.load(f)
+            m = json.load(f, object_pairs_hook=no_key_twice)
     except (ValueError, UnicodeDecodeError) as e:
         bad(f"theme.json is not valid JSON: {e}")
         return None
@@ -460,6 +516,9 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     desc = get("description", str)
     if desc is not None and not (0 < len(desc) <= 120):
         bad("'description' must be 1 to 120 characters")
+    for field, value in (("name", name), ("description", desc)):
+        if value is not None and re.search(r"[\x00-\x1f\x7f]", value):
+            bad(f"'{field}' holds a control character")
     version = get("version", str)
     if version is not None and not VERSION_RE.match(version):
         bad("'version' must be MAJOR.MINOR.PATCH")
@@ -513,23 +572,30 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     bad(f"contract in init.lua ({facts['contract']}) differs from theme.json ({contract})")
                 elif suite_root and suite_contract(suite_root) < contract:
                     bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root) or 'none'}")
-        size = 0
+        size = count = 0
         keys_used = []
         largest = max((tuple(map(int, r.split("x"))) for r in res), default=None)
         for base, dirs, files in os.walk(radio):
             dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
+            for fn in dirs + files:
+                rel = os.path.relpath(os.path.join(base, fn), folder).replace(os.sep, "/")
+                if not RADIO_NAME_RE.match(rel[len("radio/"):]):
+                    bad(f"{rel}: names in radio/ are printable ASCII, at most 200 characters with the folder")
+                if fn.lower() == "installed.json":
+                    bad(f"{rel}: this name is the updater's own record on the card")
             for fn in files:
                 path = os.path.join(base, fn)
                 if os.path.islink(path):
                     continue
                 size += os.path.getsize(path)
+                count += 1
                 rel = os.path.relpath(path, folder).replace(os.sep, "/")
                 with open(path, "rb") as f:
                     first = f.read(1)
                 if first == b"\x1b":
                     bad(f"{rel} is a compiled Lua chunk; only source is accepted")
                 low = fn.lower()
-                if low.endswith((".luac", ".bmp", ".jpg", ".jpeg")):
+                if not low.endswith((".lua", ".png")):
                     bad(f"{rel}: this file type is not accepted (Lua source and PNG pictures)")
                 if low.endswith(".png"):
                     dims = png_size(path)
@@ -539,7 +605,10 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                         bad(f"{rel} is {dims[0]}x{dims[1]}, larger than the largest declared screen")
                 if low.endswith(".lua") and first != b"\x1b":
                     with open(path, encoding="utf-8", errors="replace") as f:
-                        code = strip_lua_comments(f.read())
+                        source = f.read()
+                    code = strip_lua_comments(source)
+                    for msg in comment_marker_problems(source):
+                        bad(f"{rel}: {msg}")
                     if SHIPPED_PATH_RE.search(code):
                         bad(f"{rel} names a path into the suite's shipped-theme folder ('dashboard/themes/'); "
                             "load the theme's own files from the user theme folder")
@@ -561,6 +630,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     r = subprocess.run([luac, "-p", path], capture_output=True, text=True)
                     if r.returncode != 0:
                         bad(f"{rel} does not compile: {(r.stderr or r.stdout).strip()}")
+        if count > RADIO_FILES:
+            bad(f"radio/ holds {count} files, over the {RADIO_FILES} limit")
         if size > RADIO_LIMIT:
             bad(f"radio/ is {size} bytes, over the {RADIO_LIMIT} limit")
         own = {k[len(OWN_PREFIX):] for k, _ in keys_used if k.startswith(OWN_PREFIX)}
@@ -597,7 +668,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 bad(f"{rel}: screenshots/ holds PNG files only, named in lower case letters, digits and '-'")
                 continue
             dims = png_size(p)
-            if dims is None:
+            if dims is None or not png_whole(p):
                 bad(f"{rel} is not a valid PNG file")
             elif sizes and dims not in sizes:
                 bad(f"{rel} is {dims[0]}x{dims[1]}, not the size of a declared resolution "
@@ -659,16 +730,17 @@ def run(paths, suite, base_ref, repo_root, no_luac=False, quiet=False, suite_roo
 
 
 def write_png(path, w, h, pad=0):
-    """A valid, decodable PNG of w x h (all transparent), optionally padded past its IEND."""
+    """A valid, decodable PNG of w x h (all transparent), optionally padded by a chunk nobody reads."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
     raw = (b"\x00" + b"\x00" * (w * 4)) * h
     data = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-            + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b""))
+            + chunk(b"IDAT", zlib.compress(raw, 9)) + (chunk(b"teSt", b"\0" * pad) if pad else b"")
+            + chunk(b"IEND", b""))
     with open(path, "wb") as f:
-        f.write(data + b"\0" * pad)
+        f.write(data)
 
 
 INIT_LUA = ('local init = {\n  name = "Sample",\n  contract = 1,\n  preflight = "preflight.lua",\n'
@@ -706,6 +778,7 @@ def make_fixture(root, tid="sample"):
         f.write('-- @i18n(not|code)@\n'
                 'local title = "@i18n(widgets.dashboard.sample)@"\n'
                 'local upper = "@i18n(widgets.dashboard.sample):upper()@ / @i18n(widgets.dashboard.sample)@"\n'
+                'local e = "\\\\@i18n(theme.left)@ \\065@i18n(theme.left)@"\n'
                 'local own = "@i18n(theme.colour)@ / @i18n(theme.left):upper()@"\n'
                 'return { layout = {}, boxes = { { type = "text", title = title, unit = "V" } } }\n')
     # Texts of the theme's own: a line break and quotes are fine, and a language nobody declared may
@@ -822,7 +895,22 @@ def self_test():
         "plain label in init.lua": (lambda t: edit_init(t, 'title = "@i18n(widgets.dashboard.sample)@"', 'label = "Look"'), "'label' is plain text"),
         "stray file in theme folder": (lambda t: open(os.path.join(t, "notes.txt"), "w").close(), "does not belong"),
         "compiled chunk": (lambda t: open(os.path.join(t, "radio", "extra.lua"), "wb").write(b"\x1bLua"), "compiled Lua chunk"),
-        "radio too big": (lambda t: open(os.path.join(t, "radio", "big.bin"), "wb").write(b"\0" * (RADIO_LIMIT + 1)), "over the"),
+        "radio too big": (lambda t: open(os.path.join(t, "radio", "big.lua"), "wb").write(b"-" * (RADIO_LIMIT + 1)), f"over the {RADIO_LIMIT} limit"),
+        "a page in radio": (lambda t: open(os.path.join(t, "radio", "x.html"), "w").close(), "file type is not accepted"),
+        "a sound in radio": (lambda t: open(os.path.join(t, "radio", "x.wav"), "w").close(), "file type is not accepted"),
+        "too many files": (lambda t: [open(os.path.join(t, "radio", f"f{i}.lua"), "w").close() for i in range(RADIO_FILES)], f"over the {RADIO_FILES} limit"),
+        "file name not ASCII": (lambda t: open(os.path.join(t, "radio", "f\u00fcr.lua"), "w").close(), "printable ASCII"),
+        "the updater's record": (lambda t: os.makedirs(os.path.join(t, "radio", "installed.json")), "updater's own record"),
+        "marker in a long comment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            '--[[ x\n@i18n(widgets.dashboard.sample)@ ]]\n'), "comment of several lines"),
+        "marker after a backslash": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local q = "\\@i18n(widgets.dashboard.sample)@"\n'), "right after a backslash"),
+        "marker after a short escape": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local q = "\\1@i18n(widgets.dashboard.sample)@"\n'), "right after a backslash"),
+        "theme.json with a key twice": (lambda t: open(os.path.join(t, "theme.json"), "w").write('{"schema": 1, "schema": 1}'), "stands there twice"),
+        "control character in the name": (lambda t: edit_manifest(t, name="Sam\nple"), "'name' holds a control character"),
+        "screenshot cut off": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "r+b").truncate(60), "not a valid PNG"),
+        "screenshot with something behind it": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "ab").write(b"x"), "not a valid PNG"),
         "picture larger than screen": (lambda t: write_png(os.path.join(t, "radio", "bg.png"), 1024, 480), "larger than the largest"),
         "name differs from init.lua": (lambda t: edit_manifest(t, name="Other"), "differs from theme.json"),
         "file name with backslash": (lambda t: open(os.path.join(t, "radio", "a\\b.lua") if os.name != "nt" else os.path.join(t, "radio", "a:b.lua"), "w").close(), "refuses"),
