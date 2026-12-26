@@ -35,8 +35,9 @@ It reads every theme folder and fails on:
 | Version | when `radio/` changed against the base branch, `version` went up |
 
 **What the list cannot show.** The check sees what a theme takes from the radio, not what it reads
-from the tables the suite hands it. A field of `state` or `ctx` that the contract does not describe
-passes; it can be gone with the next suite release, and the review looks for it.
+from the tables the suite hands it. Of these only `state.<name>` is compared with the suite's page on
+the contract, at each tested release (job 2). A field of `ctx`, a field inside another one
+(`state.flight.<name>`), or `state` under another name passes; the review looks for it.
 
 `init.lua` is read as text, never run: some themes load suite modules from it, so it cannot run
 outside the suite. The job also runs `--self-test`, which builds a valid theme and one broken copy
@@ -59,7 +60,8 @@ out **at that tag**:
 - at **every** listed release, the translation keys and the languages:
   `lint_themes.py --suite-root <checkout>` looks every marker key of the suite's up in the English table with the
   suite's own resolver code and fails on every key that is not there, and on every language in
-  `languages` whose table lacks a key (the suite falls back to English for it);
+  `languages` whose table lacks a key (the suite falls back to English for it). It also fails on a
+  field `state.<name>` the suite's page on the theme contract does not describe at that release;
 - at the **newest** listed release, the theme rules and the instruction cost below.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new

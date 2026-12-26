@@ -47,6 +47,8 @@ What it checks, per theme folder:
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
     that language's table; Ethos: the entry is there and not marked `needs_translation`);
+  * EdgeTX, with --suite-root: every field a file reads as `state.<name>` is described in the suite's
+    page on the theme contract at that checkout (CONTRACT_PAGE);
   * README.md, the page that presents the theme: present, it shows the three phase screenshots and
     has the line TESTED_LINE, or MAINTAINED_LINE for a theme in maintained.json;
   * maintained.json, the themes the Rotorflight team maintains: a sorted list of ids, none twice, each
@@ -562,6 +564,22 @@ def init_facts(text):
 CONTRACT_SOURCE = "src/rfsuite/widgets/dashboard/theme_api.lua"
 
 
+# The page that describes the contract. It writes a field of the state as `state.<name>`.
+CONTRACT_PAGE = "docs/developer/dashboard-themes.md"
+STATE_RE = re.compile(r"(?<![\w.:])state\s*\.\s*([A-Za-z_]\w*)")
+
+
+def state_problems(used, suite_root):
+    """Red lines for fields of `state` the suite's page does not describe. `used`: {name: file}."""
+    try:
+        with open(os.path.join(suite_root, *CONTRACT_PAGE.split("/")), encoding="utf-8") as f:
+            described = set(STATE_RE.findall(f.read()))
+    except OSError:
+        return [f"the fields of `state` could not be checked: {CONTRACT_PAGE} is missing in --suite-root"]
+    return [f"{used[name]} reads `state.{name}`, which the suite's page on the theme contract does not describe"
+            for name in sorted(set(used) - described)]
+
+
 def suite_contract(suite_root):
     """The version of the theme contract at a checkout of the suite, 0 where it has none."""
     try:
@@ -688,6 +706,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root) or 'none'}")
         size = count = 0
         keys_used = []
+        state_used = {}
         largest = max((tuple(map(int, r.split("x"))) for r in res), default=None)
         for base, dirs, files in os.walk(radio):
             dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
@@ -732,6 +751,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                             if pattern.search(bare):
                                 bad(f"{rel} uses {what}; take what the theme needs from the suite's theme contract "
                                     "(`suite` and the settings page's context)")
+                        for used in STATE_RE.findall(bare):
+                            state_used.setdefault(used, rel)
                         for msg in load_problems(code, radio):
                             bad(f"{rel}: {msg}")
                         for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS):
@@ -752,6 +773,9 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     elif suite == "edgetx" and internals:
                         for line, msg in global_problems(r.stdout, bool(SUITE_TAKEN_RE.search(without_strings(code)))):
                             bad(f"{rel}:{line} {msg}")
+        if state_used and suite_root:
+            for msg in state_problems(state_used, suite_root):
+                bad(msg)
         if count > RADIO_FILES:
             bad(f"radio/ holds {count} files, over the {RADIO_FILES} limit")
         if size > RADIO_LIMIT:
@@ -932,6 +956,7 @@ def make_fixture(root, tid="sample"):
                     "local C = suite.load(\"colours.lua\")\nlocal pick = rfsuite --[[ the prompt ]] .batteryPick\n"
                     "local dark, w = lcd.RGB(1, 2, 3), lcd.sizeText(\"x\", SMLSIZE)\n"
                     "local floor, now = math.floor, getTime and getTime() or 0\n"
+                    "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
                     "return { layout = {}, boxes = {} }\n")
     # More constants than an instruction can number: the names of globals then go through a register.
@@ -1215,7 +1240,27 @@ def self_test():
         os.makedirs(os.path.dirname(api))
         with open(api, "w") as f:
             f.write("local CONTRACT = 1\n")
+        page = os.path.join(suite, *CONTRACT_PAGE.split("/"))
+        os.makedirs(os.path.dirname(page))
+        with open(page, "w") as f:
+            f.write("| `state.voltage` | volts |\n")
         key_cases = 0
+        # A field of the state the suite describes is fine (keys_green below); one it does not is not,
+        # and neither is a suite without the page.
+        for label, there, expect in (("field", True, "reads `state.secret`"), ("page", False, "could not be checked")):
+            root = os.path.join(tmp, "state_" + label)
+            t = make_fixture(root)
+            with open(os.path.join(t, "radio", "preflight.lua"), "a") as f:
+                f.write("" if not there else "local function q(state) return state.secret end\n")
+            if not there:
+                os.rename(page, page + ".away")
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+            if not there:
+                os.rename(page + ".away", page)
+            key_cases += 1
+            if len(found) != 1 or expect not in found[0]:
+                print(f"FAIL state {label}: wanted one red line with {expect!r} (got: {found})")
+                failures += 1
         # The list of the themes the team maintains: the text of the file, the line on the theme's page,
         # and what has to be said about it (None: green).
         for text, line, expect in (
