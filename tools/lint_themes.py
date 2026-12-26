@@ -30,6 +30,7 @@ What it checks, per theme folder:
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
     that language's table; Ethos: the entry is there and not marked `needs_translation`);
+  * README.md, the page that presents the theme: present, and it shows the three phase screenshots;
   * screenshots: screenshots/preflight.png, inflight.png and postflight.png present, of one size; every PNG in
     screenshots/ exactly the pixel size of one declared resolution and within the size limit;
   * with --base: when a committed file under radio/ differs from the base, `version` went up.
@@ -453,6 +454,15 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     for phase in ALWAYS:
         if not os.path.isfile(os.path.join(shots, phase + ".png")):
             bad(f"screenshot screenshots/{phase}.png is missing")
+    page = os.path.join(folder, "README.md")
+    if not os.path.isfile(page):
+        bad("README.md is missing: the page that presents the theme (template/my-theme/README.md)")
+    else:
+        with open(page, encoding="utf-8", errors="replace") as f:
+            shown = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
+        for phase in ALWAYS:
+            if not re.search(r"!\[.*?\]\(\s*(?:\./)?screenshots/" + phase + r"\.png\s*[)\s]", shown):
+                bad(f"README.md does not show screenshots/{phase}.png")
     phase_sizes = {png_size(os.path.join(shots, phase + ".png")) for phase in ALWAYS
                    if os.path.isfile(os.path.join(shots, phase + ".png"))}
     if len(phase_sizes - {None}) > 1:
@@ -545,6 +555,12 @@ INIT_LUA = ('local init = {\n  name = "Sample",\n  preflight = "preflight.lua",\
             '  pages = { { id = "look", title = "@i18n(widgets.dashboard.sample)@" } },\n}\nreturn init\n')
 
 
+def write_page(path, phases=ALWAYS):
+    """The least a theme's README.md has to hold."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write("# Sample\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases))
+
+
 def make_fixture(root, tid="sample"):
     t = os.path.join(root, "themes", tid)
     os.makedirs(os.path.join(t, "radio"))
@@ -574,6 +590,7 @@ def make_fixture(root, tid="sample"):
         json.dump(manifest, f)
     for phase in ALWAYS:
         write_png(os.path.join(t, "screenshots", phase + ".png"), 800, 480)
+    write_page(os.path.join(t, "README.md"))
     write_png(os.path.join(t, "screenshots", "settings-small.png"), 480, 320)
     return t
 
@@ -631,6 +648,9 @@ def self_test():
         "old licence value": (lambda t: edit_manifest(t, licence="GPL-3.0-or-later"), "'licence' must be one of"),
         "screenshot missing": (lambda t: os.remove(os.path.join(t, "screenshots", "inflight.png")), "screenshots/inflight.png is missing"),
         "screenshot wrong size": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 272), "not the size of a declared"),
+        "no page that presents the theme": (lambda t: os.remove(os.path.join(t, "README.md")), "README.md is missing"),
+        "page without a screenshot": (lambda t: write_page(os.path.join(t, "README.md"), ("preflight", "postflight")),
+                                      "does not show screenshots/inflight.png"),
         "phase screenshots of two sizes": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 320), "of one screen size"),
         "screenshot too big": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 800, 480, SHOT_LIMIT), "over the"),
         "screenshot corrupt header": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "r+b").write(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x03\x20\0\0\x01\xe0\x08\x06\0\0\0\0\0\0\0"), "not a valid PNG"),

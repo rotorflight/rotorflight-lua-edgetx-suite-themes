@@ -15,7 +15,7 @@ in [README.md](README.md).
 ```
 themes/<id>/
   theme.json            the manifest (THEME_JSON.md)
-  README.md             optional: what the theme shows, its settings, a short change log
+  README.md             the page that presents the theme: screenshots, what it shows, its settings
   radio/                exactly what goes onto the radio, nothing else
     init.lua
     preflight.lua
@@ -32,6 +32,9 @@ themes/<id>/
 - `radio/` is copied into `<user theme folder>/<id>/` on the radio, with its translation markers
   replaced (see *Text a pilot reads*). Whatever it holds is installed, so keep it to what the
   theme needs at run time.
+- `README.md` presents the theme, and every theme has the same page: the three phase screenshots, which
+  readings each screen shows, the settings, what a pilot should know, the changes. Take the headings
+  of the template.
 - Nothing outside `theme.json`, `README.md`, `radio/` and `screenshots/` goes in the theme
   folder.
 - One theme per pull request. A theme's pull request touches only its own theme folder.

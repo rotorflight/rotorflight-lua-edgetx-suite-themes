@@ -274,6 +274,7 @@ def make_fixture(checkout, tag, tmp):
     import lint_themes
     for phase in ("preflight", "inflight", "postflight"):
         lint_themes.write_png(os.path.join(folder, "screenshots", phase + ".png"), 800, 480)
+    lint_themes.write_page(os.path.join(folder, "README.md"))
     return folder, shipped
 
 

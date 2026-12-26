@@ -25,6 +25,7 @@ It reads every theme folder and fails on:
 | Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`: what a theme needs comes through the suite's theme contract |
 | Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
 | Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
+| Page | `README.md` present and showing the three phase screenshots |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
 | Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
 | Version | when `radio/` changed against the base branch, `version` went up |
