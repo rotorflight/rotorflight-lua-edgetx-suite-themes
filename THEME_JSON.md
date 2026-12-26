@@ -61,6 +61,9 @@ them too. The CI check compares them.
 
 What the manifest does **not** carry, on purpose:
 
+- **Who tests the theme.** A theme that the Rotorflight team maintains, and tests with each suite
+  release it lists, stands in `maintained.json` at the top of the repository. Only the team changes
+  that list.
 - **The size.** It is computed from the files whenever it is needed. A size written by hand
   would be wrong after the next change.
 - **The screenshot file list.** The three phase screenshots have fixed names; further ones are

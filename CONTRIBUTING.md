@@ -39,6 +39,10 @@ themes/<id>/
   copied to the radio.
 - Nothing outside `theme.json`, `README.md`, `radio/`, `i18n/` and `screenshots/` goes in the theme
   folder.
+- `maintained.json` at the top of the repository lists the ids of the themes that are maintained by
+  Rotorflight: the Rotorflight team maintains them and tests them with each suite release they list.
+  Only the team changes it, in a pull request of its own that also changes the line on the
+  theme's page to *Maintained by Rotorflight.*
 - One theme per pull request. A theme's pull request touches only its own theme folder.
 
 ## Start from the template
@@ -51,7 +55,7 @@ settings page with one option. To make it yours:
    `suite.tested` in `theme.json`. `snapshot/0.0.0` there stands for the release you tested with.
 2. Set the same `name` in `radio/init.lua`, and change the phases to what you want to show.
 3. Take the three screenshots into `screenshots/`. The template has none.
-4. Fill in `README.md`: what each screen shows, the settings, what a pilot should know. It does not
+4. Fill in `README.md` (the line *Not continuously tested ...* stays as it is): what each screen shows, the settings, what a pilot should know. It does not
    repeat what `theme.json` says (maintainer, screen sizes, languages, tested releases).
 
 ## What the theme must do
@@ -59,10 +63,26 @@ settings page with one option. To make it yours:
 - **Follow the suite's theme contract** (see the README's table). This repository adds no API of
   its own.
 - **Use only what that contract describes.** The suite's other files are its own and change
-  without notice. So a theme does not use the suite's table `rfsuite` (except
-  `rfsuite.batteryPick`), a file loader such as `loadScript`, or `_G`, and the CI check refuses them.
-  If your theme needs something the contract does not offer, ask for it in the suite's
-  repository.
+  without notice.
+- **Use only the names below.** The CI check reads from the Lua compiler what a file takes from the
+  radio, and refuses every other name, however it is written. If your theme needs something that is
+  not here or not in the contract, ask for it in the suite's repository.
+
+  | What | Names |
+  | --- | --- |
+  | Lua | `assert`, `error`, `ipairs`, `next`, `pairs`, `pcall`, `select`, `tonumber`, `tostring`, `type`; the libraries `math`, `string`, `table` |
+  | Colours and text | `lcd.RGB`, `lcd.sizeText`; the named colours (`WHITE`, `BLACK`, `RED`, ..., `COLOR_THEME_...`), font sizes (`SMLSIZE`, `MIDSIZE`, ...) and alignments (`LEFT`, `CENTER`, `RIGHT`, ...) |
+  | Screen | `LCD_W`, `LCD_H` |
+  | Time | `getTime` for something that moves or blinks, `getDateTime` for a clock |
+  | Suite | `suite` and what a function is handed (`state`, `ctx`), by the contract; `rfsuite.batteryPick` |
+
+  - A table is used as `lcd.RGB(...)`, not kept or handed on whole; `local floor = math.floor` is fine.
+  - Readings come through the suite: name a sensor in the theme's `sources` instead of asking the
+    radio with `getValue`.
+  - A file starts with `local suite = ...` where it needs it, keeps that name, and loads the theme's
+    own files by a plain name: `suite.load("tiles.lua")`.
+  - Nothing here writes: not to the pilot's model, not to the flight controller, not to the card.
+    What a press may change goes through the contract's `ctx.run`.
 - **Lua source only, no compiled chunks.** The EdgeTX suite loads user themes as text only.
 - **English code.** Identifiers and comments are written in English.
 - **Every text a pilot reads is a translation marker** (see *Text a pilot reads*), so the theme

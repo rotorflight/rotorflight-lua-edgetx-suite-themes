@@ -22,16 +22,21 @@ It reads every theme folder and fails on:
 | Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/`, `i18n/` |
 | Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
-| Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and no name on `suite` the contract does not have: what a theme needs comes through the suite's theme contract |
+| Contract | every name a file takes from the radio's Lua is on the list in [CONTRIBUTING.md](CONTRIBUTING.md#what-the-theme-must-do), read from the compiler's listing (`luac5.3 -l -l -p`), not from the text of the source; no global is set; `suite` keeps its name, is used only by names the contract has, and `suite.load` names a file in `radio/` as a plain string |
 | Contract version | `contract` in `theme.json` and in `radio/init.lua` the same whole number; at each tested suite release (job 2) not above the version that release keeps |
 | Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string; not in a comment of several lines, not right after a backslash or an escape of one or two digits |
 | Own texts | `i18n/<language>.json`: valid, no key twice; `en.json` with exactly the `theme.` keys the code uses; no key in another language that English lacks; every key in each language of `languages`; the same `%` sequences in every language |
 | Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
-| Page | `README.md` present and showing the three phase screenshots |
+| Page | `README.md` present, showing the three phase screenshots, with the line *Not continuously tested by the Rotorflight team.*, or *Maintained by Rotorflight.* for a theme in `maintained.json` |
+| Marked themes | `maintained.json` is a sorted list of ids, none twice, each with a folder under `themes/`; a pull request that changes it changes nothing else of a theme but its `README.md` |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
 | Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, none called `installed.json` (the updater's own record on the card) |
 | Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
 | Version | when `radio/` changed against the base branch, `version` went up |
+
+**What the list cannot show.** The check sees what a theme takes from the radio, not what it reads
+from the tables the suite hands it. A field of `state` or `ctx` that the contract does not describe
+passes; it can be gone with the next suite release, and the review looks for it.
 
 `init.lua` is read as text, never run: some themes load suite modules from it, so it cannot run
 outside the suite. The job also runs `--self-test`, which builds a valid theme and one broken copy

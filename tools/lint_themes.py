@@ -21,6 +21,12 @@ What it checks, per theme folder:
     present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
     every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
     unless --no-luac), total size and picture sizes within the limits;
+  * EdgeTX, contract only: every name a file takes from the radio's Lua is on the list ALLOWED,
+    read from the compiler's own listing (`luac5.3 -l -l -p`), so it does not matter how the source
+    is written; a table on it is used as `lcd.RGB`, never whole, and only for the functions named; no
+    global is set, and the table of globals itself (`_ENV`) is not taken. What a theme reads from what the suite
+    hands it (`suite`, `ctx`, `state`) is not seen this way, but for the lines below;
+  * EdgeTX, contract only: `suite.load` names its file as a plain string, and the file is in radio/;
   * EdgeTX, contract only: no use of the suite's own table `rfsuite` (but `rfsuite.batteryPick`),
     of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and nothing on
     `suite` or the drawing context that the contract does not have (SUITE_FIELDS);
@@ -41,7 +47,10 @@ What it checks, per theme folder:
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
     that language's table; Ethos: the entry is there and not marked `needs_translation`);
-  * README.md, the page that presents the theme: present, and it shows the three phase screenshots;
+  * README.md, the page that presents the theme: present, it shows the three phase screenshots and
+    has the line TESTED_LINE, or MAINTAINED_LINE for a theme in maintained.json;
+  * maintained.json, the themes the Rotorflight team maintains: a sorted list of ids, none twice, each
+    with its folder; with --base: not changed together with anything of a theme but its page;
   * screenshots: screenshots/preflight.png, inflight.png and postflight.png present, of one size; every PNG in
     screenshots/ exactly the pixel size of one declared resolution and within the size limit;
   * with --base: when a committed file under radio/ differs from the base, `version` went up.
@@ -95,6 +104,21 @@ INTERNAL_RES = (
     (re.compile(r"\b(?:loadScript|loadfile|dofile|require)\b"), "a file loader of its own"),
     (re.compile(r"\b(?:_G|_ENV)\b"), "the global table"),
 )
+# What a theme may take from the radio's Lua. What is not here is asked for in the suite's repository,
+# as CONTRIBUTING.md says, where the same list stands. A table names the functions that may be used of
+# it, True means every one.
+ALLOWED = {name: None for name in (
+    "assert error ipairs next pairs pcall select tonumber tostring type getDateTime getTime LCD_W LCD_H "
+    "WHITE BLACK RED GREEN YELLOW BLUE MAGENTA CYAN GREY DARKGREY LIGHTGREY ORANGE BROWN DARKGREEN DARKRED DARKBLUE "
+    "COLOR_THEME_PRIMARY1 COLOR_THEME_PRIMARY2 COLOR_THEME_PRIMARY3 "
+    "COLOR_THEME_SECONDARY1 COLOR_THEME_SECONDARY2 COLOR_THEME_SECONDARY3 "
+    "COLOR_THEME_WARNING COLOR_THEME_DISABLED COLOR_THEME_FOCUS COLOR_THEME_ACTIVE COLOR_THEME_EDIT "
+    "XXLSIZE XLSIZE DBLSIZE MIDSIZE STDSIZE SMLSIZE TINSIZE BOLD INVERS "
+    "LEFT RIGHT CENTER TOP BOTTOM VCENTER").split()}
+ALLOWED.update({"math": True, "string": True, "table": True,
+                "lcd": {"RGB", "sizeText"}, "rfsuite": {"batteryPick"}})
+LISTING_RE = re.compile(r"^\t\d+\t\[(\d+|-)\]\t([A-Z]+)\s+([-\d ]*?)\s*(?:\t; (.*))?$")
+LOAD_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*load\b(?:\s*\(?\s*(?:\"([^\"\\]+)\"|'([^'\\]+)')\s*(\))?)?")
 # A translation marker as a theme may write it: a key alone, or a key with `:upper()`. Both suites'
 # resolvers and both updaters read these two, and the shipped themes use no other form. Upper case
 # is applied when the marker is replaced (Python's str.upper), which handles every language; Lua's
@@ -111,10 +135,16 @@ FORMAT_RE = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[A-Za-z])")
 # should repeat, so of those only the one that is planned and not there yet is refused.
 SUITE_FIELDS = {"contract", "path", "dir", "load"}
 SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
+# `suite` keeps its name and is not handed on, so that every use of it can be seen.
+SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
+SUITE_WHOLE_RE = re.compile(r"(?<![\w.:])suite\b(?!\s*\.\s*\w)")
 LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
 # Fields whose string the suite shows to the pilot as it is.
 TEXT_FIELD_RE = re.compile(r"(?<![\w.])(title|subtitle|label|text)\s*=\s*$")
 SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
+TESTED_LINE = "Not continuously tested by the Rotorflight team."
+MAINTAINED_LINE = "Maintained by Rotorflight."
+MAINTAINED = "maintained.json"
 RADIO_LIMIT = 300 * 1024
 RADIO_FILES = 400
 RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
@@ -122,6 +152,89 @@ RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
 ESCAPE_BEFORE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\d{1,2})?$")
 SHOT_LIMIT = 300 * 1024
 LICENCES = {"GPL-3.0-only"}
+
+
+def global_problems(listing, takes_suite=False):
+    """Red lines, as (line, message), for what a file takes from the radio's Lua, from the listing
+    of `luac -l -l`. Every access to a global is an instruction of its own there: GETTABUP or
+    SETTABUP on the upvalue _ENV, with the name as a constant, or in a register the instruction
+    before has just loaded it into (a function with more than 256 constants). `takes_suite`: the source
+    has its `local suite = ...`."""
+    code, held, where = [], {}, None
+    for line in listing.splitlines():
+        m = LISTING_RE.match(line)
+        if m:
+            code.append((m.group(1), m.group(2), [int(x) for x in m.group(3).split()], m.group(4) or ""))
+        elif line.startswith(("main ", "function ")):
+            code.append(("", "", [], ""))  # nothing is carried from one function into the next
+            first, where = len(code) - 1, None
+        elif line.startswith("locals "):
+            where = "locals"
+        elif line.startswith("upvalues "):
+            where = None
+        elif where:
+            # A local variable and the instructions it stands for: `<n> <name> <from> <to>`. The
+            # variables of a moment fill the registers from 0.
+            m = re.match(r"\t\d+\t\S+\t(\d+)\t(\d+)$", line)
+            if m:
+                for at in range(first + int(m.group(1)), first + int(m.group(2))):
+                    held[at] = held.get(at, 0) + 1
+    main_end = next((i for i in range(1, len(code)) if not code[i][1]), len(code))
+    if not any(op for _, op, _, _ in code):
+        return [("?", "the compiler's listing could not be read")]
+
+    def loaded(at, register):
+        """The string the instruction before `at` loads into `register`, or None."""
+        _, op, args, note = code[at - 1]
+        m = re.match(r'"(.*)"$', note)
+        return m.group(1) if op == "LOADK" and args[:1] == [register] and m else None
+    out = []
+    for i, (line, op, args, note) in enumerate(code):
+        if op == "VARARG" and i < main_end and takes_suite:
+            takes_suite = False
+        elif op == "VARARG" and i < main_end:
+            out.append((line, "takes what the suite hands the file by another way than `local suite = ...`"))
+        if op in ("GETUPVAL", "SETUPVAL") and note == "_ENV":
+            out.append((line, "takes the table of globals itself (`_ENV`)"))
+        elif op == "SETTABUP" and note.split(" ")[0] == "_ENV":
+            m = re.match(r'_ENV "(\w+)"', note)
+            out.append((line, f"sets the global `{m.group(1) if m else loaded(i, args[1]) or '?'}`; make it `local`"))
+        elif op == "GETTABUP" and note.split(" ")[0] == "_ENV":
+            m = re.match(r'_ENV "(.*)"$', note)
+            name = m.group(1) if m else loaded(i, args[2])
+            if name is None:
+                out.append((line, "takes a global by a name made at run time"))
+            elif name not in ALLOWED:
+                out.append((line, f"uses `{name}`, which a theme may not take from the radio"))
+            elif ALLOWED[name] is not None:
+                # The next instruction has to take one function out of the table; anything else
+                # hands the table on, or writes into it.
+                at, member = i + 1, None
+                if code[at][1] == "LOADK":
+                    at += 1
+                _, nop, nargs, nnote = code[at]
+                kept = args[0] < held.get(i + 1, 0)  # a local variable holds the table from here on
+                if nop in ("GETTABLE", "SELF") and nargs[1] == args[0] and not kept:
+                    k = re.match(r'"(.*)"$', nnote)
+                    member = k.group(1) if k else loaded(at, nargs[2])
+                if member is None:
+                    out.append((line, f"uses `{name}` whole; write `{name}.<name>` where it is needed"))
+                elif ALLOWED[name] is not True and member not in ALLOWED[name]:
+                    out.append((line, f"uses `{name}.{member}`, which a theme may not take from the radio"))
+    return out
+
+
+def load_problems(code, radio):
+    """Red lines for `suite.load`: the file is a plain string, so that the check and a reader see
+    which one it is, and it is one of the theme's own."""
+    out = []
+    for m in LOAD_RE.finditer(code):
+        name = m.group(1) or m.group(2)
+        if not name or not m.group(3):
+            out.append("`suite.load` takes the name of the file as a plain string")
+        elif ".." in name or name.startswith("/") or not os.path.isfile(os.path.join(radio, *name.split("/"))):
+            out.append(f"`suite.load({name!r})`: there is no such file in radio/")
+    return out
 
 
 def png_size(path):
@@ -459,7 +572,8 @@ def suite_contract(suite_root):
     return int(m.group(1)) if m else 0
 
 
-def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=None, internals=True):
+def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=None, internals=True,
+                maintained=()):
     cfg = SUITES[suite]
     tid = os.path.basename(os.path.normpath(folder))
 
@@ -618,8 +732,12 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                             if pattern.search(bare):
                                 bad(f"{rel} uses {what}; take what the theme needs from the suite's theme contract "
                                     "(`suite` and the settings page's context)")
+                        for msg in load_problems(code, radio):
+                            bad(f"{rel}: {msg}")
                         for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS):
                             bad(f"{rel}: the theme contract has no `suite.{used}`")
+                        if SUITE_WHOLE_RE.search(SUITE_TAKEN_RE.sub("", bare)):
+                            bad(f"{rel} hands `suite` on or renames it; write `suite.<name>` where it is needed")
                         for used in sorted(set(LATER_RE.findall(bare))):
                             bad(f"{rel}: the theme contract has no `ctx.{used}`")
                     marker_bad, marker_keys = marker_problems(code)
@@ -627,9 +745,13 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                         bad(f"{rel}: {msg}")
                     keys_used.extend(marker_keys)
                 if low.endswith(".lua") and luac and first != b"\x1b":
-                    r = subprocess.run([luac, "-p", path], capture_output=True, text=True)
+                    r = subprocess.run([luac, "-l", "-l", "-p", path], capture_output=True, text=True,
+                                       encoding="utf-8", errors="replace")
                     if r.returncode != 0:
                         bad(f"{rel} does not compile: {(r.stderr or r.stdout).strip()}")
+                    elif suite == "edgetx" and internals:
+                        for line, msg in global_problems(r.stdout, bool(SUITE_TAKEN_RE.search(without_strings(code)))):
+                            bad(f"{rel}:{line} {msg}")
         if count > RADIO_FILES:
             bad(f"radio/ holds {count} files, over the {RADIO_FILES} limit")
         if size > RADIO_LIMIT:
@@ -653,6 +775,11 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     else:
         with open(page, encoding="utf-8", errors="replace") as f:
             shown = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
+        want, other = (MAINTAINED_LINE, TESTED_LINE) if tid in maintained else (TESTED_LINE, MAINTAINED_LINE)
+        if want not in shown:
+            bad(f"README.md does not have the line {want!r}")
+        if other in shown:
+            bad(f"README.md says {other!r}, which is not what {MAINTAINED} says")
         for phase in ALWAYS:
             if not re.search(r"!\[.*?\]\(\s*(?:\./)?screenshots/" + phase + r"\.png\s*[)\s]", shown):
                 bad(f"README.md does not show screenshots/{phase}.png")
@@ -704,20 +831,52 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     return tid
 
 
+def read_maintained(repo_root, base_ref, problems):
+    """The ids in maintained.json; no file, no marked theme."""
+    path = os.path.join(repo_root, MAINTAINED)
+    if base_ref:
+        diff = subprocess.run(["git", "-C", repo_root, "diff", "--name-only", f"{base_ref}...HEAD"],
+                              capture_output=True, text=True)
+        names = diff.stdout.splitlines()
+        if diff.returncode != 0:
+            problems.append(f"{MAINTAINED}: git diff against {base_ref} failed: {diff.stderr.strip()}")
+        elif MAINTAINED in names and any(n.startswith("themes/") and not re.match(r"themes/[^/]+/README\.md$", n)
+                                          for n in names):  # the page says it too, so it goes along
+            problems.append(f"{MAINTAINED} is changed together with a theme; it has a pull request of its own")
+    if not os.path.isfile(path):
+        return set()
+    try:
+        with open(path, encoding="utf-8") as f:
+            ids = json.load(f)
+    except ValueError as e:
+        problems.append(f"{MAINTAINED} is not valid JSON: {e}")
+        return set()
+    if not isinstance(ids, list) or not all(isinstance(x, str) and ID_RE.match(x) for x in ids):
+        problems.append(f"{MAINTAINED} must be a list of theme ids")
+        return set()
+    if ids != sorted(set(ids)):
+        problems.append(f"{MAINTAINED} must be sorted, with no id twice")
+    for x in ids:
+        if not os.path.isfile(os.path.join(repo_root, "themes", x, "theme.json")):
+            problems.append(f"{MAINTAINED}: there is no theme {x!r}")
+    return set(ids)
+
+
 def run(paths, suite, base_ref, repo_root, no_luac=False, quiet=False, suite_root=None, internals=True):
     problems, seen = [], {}
     luac = None
     if not no_luac:
-        luac = shutil.which(SUITES[suite]["luac"])
+        luac = shutil.which(SUITES[suite]["luac"]) or shutil.which(SUITES[suite]["luac"].replace(".", ""))
         if not luac:
             problems.append(f"{SUITES[suite]['luac']} is not on the PATH, so the Lua syntax check cannot run "
                             "(install it, or pass --no-luac to run the other checks alone)")
     elif not quiet:
-        print("NOTE: --no-luac -- the Lua syntax check did NOT run")
+        print("NOTE: --no-luac -- the Lua syntax check and the list of allowed names did NOT run")
     if not suite_root and not quiet:
         print("NOTE: no --suite-root -- translation keys were NOT checked against the suite's table")
+    maintained = read_maintained(repo_root, base_ref, problems)
     for folder in paths:
-        tid = check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root, internals)
+        tid = check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root, internals, maintained)
         if tid:
             if tid in seen:
                 problems.append(f"{tid}: id used twice ({seen[tid]} and {folder})")
@@ -749,10 +908,10 @@ INIT_LUA = ('local init = {\n  name = "Sample",\n  contract = 1,\n  preflight = 
             '  pages = { { id = "look", title = "@i18n(widgets.dashboard.sample)@" } },\n}\nreturn init\n')
 
 
-def write_page(path, phases=ALWAYS):
+def write_page(path, phases=ALWAYS, tested=TESTED_LINE):
     """The least a theme's README.md has to hold."""
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("# Sample\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases))
+        f.write(f"# Sample\n\n{tested}\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases))
 
 
 def write_texts(t, lang, table):
@@ -770,8 +929,15 @@ def make_fixture(root, tid="sample"):
         with open(os.path.join(t, "radio", mod + ".lua"), "w", newline="\n") as f:
             # What the contract offers is accepted, and a comment is not code.
             f.write("local suite = ...\n-- rfsuite.require, loadScript and _G are not for a theme\n"
-                    "local C = suite.load(\"require.lua\")\nlocal pick = rfsuite.batteryPick\n"
+                    "local C = suite.load(\"colours.lua\")\nlocal pick = rfsuite --[[ the prompt ]] .batteryPick\n"
+                    "local dark, w = lcd.RGB(1, 2, 3), lcd.sizeText(\"x\", SMLSIZE)\n"
+                    "local floor, now = math.floor, getTime and getTime() or 0\n"
+                    "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
                     "return { layout = {}, boxes = {} }\n")
+    # More constants than an instruction can number: the names of globals then go through a register.
+    with open(os.path.join(t, "radio", "colours.lua"), "w", newline="\n") as f:
+        f.write("local t = { " + ", ".join(f'"c{i}"' for i in range(300)) + " }\n"
+                "t.a = string.format(\"%d\", tonumber(\"1\"))\nt.b = lcd.RGB(0, 0, 0)\nreturn t\n")
     # Both accepted marker forms in double-quoted strings; a marker in a comment is not code; a unit
     # is not text a pilot reads as a word.
     with open(os.path.join(t, "radio", "inflight.lua"), "w", newline="\n") as f:
@@ -885,6 +1051,7 @@ def self_test():
         "no page that presents the theme": (lambda t: os.remove(os.path.join(t, "README.md")), "README.md is missing"),
         "page without a screenshot": (lambda t: write_page(os.path.join(t, "README.md"), ("preflight", "postflight")),
                                       "does not show screenshots/inflight.png"),
+        "page without the line on testing": (lambda t: write_page(os.path.join(t, "README.md"), tested=""), "does not have the line"),
         "phase screenshots of two sizes": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 320), "of one screen size"),
         "screenshot too big": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 800, 480, SHOT_LIMIT), "over the"),
         "screenshot corrupt header": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "r+b").write(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x03\x20\0\0\x01\xe0\x08\x06\0\0\0\0\0\0\0"), "not a valid PNG"),
@@ -935,6 +1102,49 @@ def self_test():
             "outside a double-quoted string"),
         "reserved id": (lambda t: (rename_dir(os.path.dirname(t), "sample", "aux"), edit_manifest(os.path.join(os.path.dirname(t), "aux"), id="aux")), "Windows reserves"),
     }
+    # What only the compiler shows: a line of Lua -> a fragment the red message must contain.
+    many = "local t = { " + ", ".join(f'"c{i}"' for i in range(300)) + " }\n"
+    lua_mutations = {
+        "load with a name put together": ('load("return " .. "rf" .. "suite")()', "uses `load`"),
+        "the pilot's model": ("model.insertMix(0, 0, {})", "uses `model`"),
+        "a global variable of the model": ("model.setGlobalVariable(0, 0, 1)", "uses `model`"),
+        "a file written": ('io.open("/x", "w")', "uses `io`"),
+        "own MSP over CRSF": ("crossfireTelemetryPush(0x7A, {})", "uses `crossfireTelemetryPush`"),
+        "own MSP over S.Port": ("sportTelemetryPush(13, 48, 0, 0)", "uses `sportTelemetryPush`"),
+        "a sound": ('playFile("/x.wav")', "uses `playFile`"),
+        "a sensor past the suite": ('local v = getValue("RxBt")', "uses `getValue`"),
+        "the debug library": ("local r = debug.getregistry()", "uses `debug`"),
+        "a global set": ("mine = 1", "sets the global `mine`"),
+        "a global set in a function": ("local function f() mine = 1 end", "sets the global `mine`"),
+        "a global function": ("function mine() end", "sets the global `mine`"),
+        "the environment as a value": ("local e = _ENV", "takes the table of globals"),
+        "the environment handed on from a function": ("local function f() return _ENV end", "takes the table of globals"),
+        "a global by a computed name": ('local n = "rf" .. "suite"\nlocal x = _ENV[n]', "made at run time"),
+        "a global behind many constants": (many + "local m = model", "uses `model`"),
+        "a global set behind many constants": (many + "mine = 1", "sets the global `mine`"),
+        "a table of the radio under another name": ("local l = lcd\nl.setColor(1, 2)", "uses `lcd` whole"),
+        "a table of the radio in a variable from before": ("local l\nl = lcd\nlocal c = l.RGB(1, 2, 3)", "uses `lcd` whole"),
+        "a table of the radio in a table": ("local t = {}\nt.l = lcd", "uses `lcd` whole"),
+        "a table of the radio handed on": ("tostring(string)", "uses `string` whole"),
+        "a function of lcd that is not on the list": ("lcd.setColor(1, 2)", "uses `lcd.setColor`"),
+        "a function of a library replaced": ("string.format = nil", "uses `string` whole"),
+        "the battery prompt replaced": ("rfsuite.batteryPick = nil", "uses `rfsuite` whole"),
+        "the suite's table behind a comment": ("local s = rfsuite --[[ .batteryPick ]] .session", "uses `rfsuite.session`"),
+        "what the suite hands over under another name": ("local s = ...", "by another way than `local suite = ...`"),
+        "what the suite hands over in a table": ("local s = { ... }", "by another way than `local suite = ...`"),
+        "suite under another name": ("local s = suite", "hands `suite` on"),
+        "suite handed to a function": ("local function f(x) end\nf(suite)", "hands `suite` on"),
+        "a metatable": ('getmetatable("").__index = nil', "uses `getmetatable`"),
+        "suite.load by a variable": ('local n = "colours.lua"\nlocal c = suite.load(n)', "as a plain string"),
+        "suite.load by a joined name": ('local c = suite.load("co" .. "lours.lua")', "as a plain string"),
+        "suite.load under another name": ("local l = suite.load", "as a plain string"),
+        "suite.load out of the folder": ('local c = suite.load("../x.lua")', "no such file in radio/"),
+        "suite.load of a file that is not there": ('local c = suite.load("x.lua")', "no such file in radio/"),
+    }
+    luac = shutil.which("luac5.3") or shutil.which("luac53")
+    if not luac:
+        print("FAIL luac5.3 is not on the PATH: the list of allowed names cannot be tested")
+        return False
     failures = 0
     with tempfile.TemporaryDirectory() as tmp:
         base = make_fixture(os.path.join(tmp, "green"))
@@ -942,6 +1152,22 @@ def self_test():
         if green:
             print("FAIL the green fixture is red: " + "; ".join(green))
             failures += 1
+        green = run([base], "edgetx", None, tmp, quiet=True)
+        if green:
+            print("FAIL the green fixture is red with the compiler: " + "; ".join(green))
+            failures += 1
+        for label, (source, expect) in lua_mutations.items():
+            root = os.path.join(tmp, "lua_" + re.sub(r"\W+", "_", label))
+            t = make_fixture(root)
+            path = os.path.join(t, "radio", "preflight.lua")
+            with open(path, encoding="utf-8") as f:
+                before = f.read()
+            with open(path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(before.replace("return {", source + "\nreturn {", 1))
+            found = run([t], "edgetx", None, root, quiet=True)
+            if not any(expect in p for p in found) or any("does not compile" in p for p in found):
+                print(f"FAIL {label}: no red line containing {expect!r} (got: {found})")
+                failures += 1
         for label, (mutate, expect) in mutations.items():
             root = os.path.join(tmp, re.sub(r"\W+", "_", label))
             t = make_fixture(root)
@@ -990,6 +1216,56 @@ def self_test():
         with open(api, "w") as f:
             f.write("local CONTRACT = 1\n")
         key_cases = 0
+        # The list of the themes the team maintains: the text of the file, the line on the theme's page,
+        # and what has to be said about it (None: green).
+        for text, line, expect in (
+                ('["sample"]', MAINTAINED_LINE, None),
+                ("[]", TESTED_LINE, None),
+                ('["sample"]', TESTED_LINE, f"does not have the line {MAINTAINED_LINE!r}"),
+                ("[]", MAINTAINED_LINE, "which is not what maintained.json says"),
+                ('["other", "sample"]', MAINTAINED_LINE, "there is no theme 'other'"),
+                ('["sample", "sample"]', MAINTAINED_LINE, "no id twice"),
+                ('{"sample": true}', TESTED_LINE, "must be a list of theme ids"),
+                ("[", TESTED_LINE, "maintained.json is not valid JSON")):
+            root = os.path.join(tmp, f"maintained_{key_cases}")
+            t = make_fixture(root)
+            write_page(os.path.join(t, "README.md"), tested=line)
+            with open(os.path.join(root, MAINTAINED), "w") as f:
+                f.write(text)
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True)
+            key_cases += 1
+            if found if expect is None else not any(expect in p for p in found):
+                print(f"FAIL maintained.json {text}, page {line!r}: wanted {expect!r} (got: {found})")
+                failures += 1
+        # Against a base: the list alone is fine, with a theme it is not.
+        root = os.path.join(tmp, "maintained_base")
+        t = make_fixture(root)
+
+        def git(*args):
+            subprocess.run(["git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                           check=True, capture_output=True)
+        git("init", "-q")
+        git("add", "-A")
+        git("commit", "-q", "-m", "base")
+        git("branch", "base")
+        for step, name, wanted in (("list", os.path.join(root, MAINTAINED), False),
+                                   ("page", os.path.join(t, "README.md"), False),
+                                   ("theme", os.path.join(t, "screenshots", "more.png"), True)):
+            if step == "list":
+                with open(name, "w") as f:
+                    f.write('["sample"]')
+            elif step == "page":
+                write_page(name, tested=MAINTAINED_LINE)
+            else:
+                write_png(name, 800, 480)
+            git("add", "-A")
+            git("commit", "-q", "-m", step)
+            found = any("changed together with a theme" in p
+                        for p in run([t], "edgetx", "base", root, no_luac=True, quiet=True))
+            key_cases += 1
+            if found != wanted:
+                print(f"FAIL maintained.json against a base, {step}: red is {found}, wanted {wanted}")
+                failures += 1
         # A theme that needs more than the release keeps, and a release that has no contract at all.
         for label, source, expect in (("newer", "local CONTRACT = 1\n", "needs version 2 of the theme contract, the suite keeps 1"),
                                       ("none", "", "needs version 2 of the theme contract, the suite keeps none")):
@@ -1070,7 +1346,7 @@ def self_test():
             shutil.copytree(template, t)
             for phase in ALWAYS:
                 write_png(os.path.join(t, "screenshots", phase + ".png"), 800, 480)
-            found = run([t], "edgetx", None, root, no_luac=True, quiet=True)
+            found = run([t], "edgetx", None, root, quiet=True)
             key_cases += 1
             if found:
                 print(f"FAIL template/my-theme is red ({found})")
@@ -1081,7 +1357,7 @@ def self_test():
         if not any("not one this suite supports" in p for p in run([t], "ethos", None, root, no_luac=True, quiet=True)):
             print("FAIL 480x272 on ethos stayed green")
             failures += 1
-    print(f"self-test: {len(mutations) + 2 + key_cases} cases, {failures} failure(s)")
+    print(f"self-test: {len(mutations) + len(lua_mutations) + 3 + key_cases} cases, {failures} failure(s)")
     return failures == 0
 
 
@@ -1089,7 +1365,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--suite", choices=sorted(SUITES))
     ap.add_argument("--base", help="git ref to compare against for the version rule")
-    ap.add_argument("--no-luac", action="store_true", help="skip the Lua syntax check (says so)")
+    ap.add_argument("--no-luac", action="store_true", help="skip what needs the Lua compiler (says so)")
     ap.add_argument("--suite-root", help="a checkout of the suite at a tested version: check translation keys")
     ap.add_argument("--self-test", action="store_true")
     ap.add_argument("themes", nargs="*", help="theme folders (default: every folder under themes/)")
@@ -1107,8 +1383,10 @@ def main():
         paths = sorted(os.path.join(themes_dir, d) for d in os.listdir(themes_dir)
                        if os.path.isdir(os.path.join(themes_dir, d)))
     if not paths:
-        print("no theme folders found")
-        return 0
+        problems = []
+        read_maintained(repo_root, a.base, problems)
+        print("\n".join(["RED  " + p for p in problems] + ["no theme folders found"]))
+        return 1 if problems else 0
     if a.suite_root and not os.path.isdir(a.suite_root):
         ap.error(f"--suite-root {a.suite_root} is not a folder")
     return 1 if run(paths, a.suite, a.base, repo_root, no_luac=a.no_luac, suite_root=a.suite_root,

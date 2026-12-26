@@ -26,6 +26,9 @@ into the old folder.
 `suite` argument its files are run with, is in no published release of the suite. A theme can only
 be tested with a published release, so the first themes come after the first release that has it.
 
+**Themes here are not continuously tested by the Rotorflight team, unless they are marked as
+maintained by Rotorflight** (`maintained.json`).
+
 ## Installing a theme
 
 ### With the updater
