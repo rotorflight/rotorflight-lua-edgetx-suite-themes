@@ -32,7 +32,8 @@ What it checks, per theme folder:
     `suite` or the drawing context that the contract does not have (SUITE_FIELDS);
   * translation markers: every `@i18n(` in a .lua file is one of the two accepted forms,
     `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string,
-    not in a comment of several lines and not right after a backslash or an escape of one or two digits;
+    not in a comment, not right after a backslash, `\\z` or an escape of one or two digits, and with an
+    `@` of its own;
   * the theme's own texts, i18n/<language>.json: one flat object of key and text per file, no key
     twice, en.json with every `theme.` key the code uses and none it does not, no key in another
     language that English lacks, every key in each language of `languages`, and the same `%`
@@ -119,8 +120,9 @@ ALLOWED = {name: None for name in (
     "LEFT RIGHT CENTER TOP BOTTOM VCENTER").split()}
 ALLOWED.update({"math": True, "string": True, "table": True,
                 "lcd": {"RGB", "sizeText"}, "rfsuite": {"batteryPick"}})
-LISTING_RE = re.compile(r"^\t\d+\t\[(\d+|-)\]\t([A-Z]+)\s+([-\d ]*?)\s*(?:\t; (.*))?$")
-LOAD_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*load\b(?:\s*\(?\s*(?:\"([^\"\\]+)\"|'([^'\\]+)')\s*(\))?)?")
+LISTING_RE = re.compile(r"^\t(\d+)\t\[(\d+|-)\]\t([A-Z]+)\s+([-\d ]*?)\s*(?:\t; (.*))?$")
+LOAD_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*load\b"
+                     r"(?:\s*\(\s*(\"[^\"\\]+\"|'[^'\\]+')\s*\)|\s*(\"[^\"\\]+\"|'[^'\\]+'))?")
 # A translation marker as a theme may write it: a key alone, or a key with `:upper()`. Both suites'
 # resolvers and both updaters read these two, and the shipped themes use no other form. Upper case
 # is applied when the marker is replaced (Python's str.upper), which handles every language; Lua's
@@ -132,7 +134,8 @@ MARKER_RE = re.compile(r"@i18n\(\s*([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*\)(:upper\(\)
 OWN_PREFIX = "theme."
 OWN_KEY_RE = re.compile(r"^[a-z0-9_]{1,48}$")
 OWN_TEXT_LIMIT = 200
-FORMAT_RE = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[A-Za-z])")
+# Without the space flag of string.format: "100% full" is a text, and nobody writes "% d".
+FORMAT_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d*)?[aAcdeEfgGioqsuxX])")
 # What version 1 of the contract puts on `suite`. The drawing context has more names than a list here
 # should repeat, so of those only the one that is planned and not there yet is refused.
 SUITE_FIELDS = {"contract", "path", "dir", "load"}
@@ -142,7 +145,9 @@ SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
 SUITE_WHOLE_RE = re.compile(r"(?<![\w.:])suite\b(?!\s*\.\s*\w)")
 LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
 # Fields whose string the suite shows to the pilot as it is.
-TEXT_FIELD_RE = re.compile(r"(?<![\w.])(title|subtitle|label|text)\s*=\s*$")
+TEXT_FIELD_RE = re.compile(r"(?<!\w)(title|subtitle|label|text)\s*=[\s(]*$")
+# Words that are a unit and no text.
+UNITS = {"V", "A", "W", "C", "F", "Ah", "mAh", "Wh", "rpm", "dB", "dBm", "m", "km", "cm", "ft", "mph", "mV", "kV", "mA", "mW", "kW", "kWh", "mm", "deg", "ml", "K", "U", "s", "h", "min", "ms", "g", "Hz", "kHz"}
 SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
 TESTED_LINE = "Not continuously tested by the Rotorflight team."
 MAINTAINED_LINE = "Maintained by Rotorflight."
@@ -151,7 +156,7 @@ RADIO_LIMIT = 300 * 1024
 RADIO_FILES = 400
 RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
 # A digit or a backslash the text put in would run into: `\1` followed by a text that starts with 2.
-ESCAPE_BEFORE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\d{1,2})?$")
+ESCAPE_BEFORE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\d{1,2}|z\s*)?$")
 SHOT_LIMIT = 300 * 1024
 LICENCES = {"GPL-3.0-only"}
 
@@ -162,11 +167,14 @@ def global_problems(listing, takes_suite=False):
     SETTABUP on the upvalue _ENV, with the name as a constant, or in a register the instruction
     before has just loaded it into (a function with more than 256 constants). `takes_suite`: the source
     has its `local suite = ...`."""
-    code, held, where = [], {}, None
+    code, held, where, first = [], {}, None, 0
     for line in listing.splitlines():
         m = LISTING_RE.match(line)
         if m:
-            code.append((m.group(1), m.group(2), [int(x) for x in m.group(3).split()], m.group(4) or ""))
+            # The listing leaves out the second half of a very long SETLIST, and numbers go on.
+            while len(code) < first + int(m.group(1)):
+                code.append(("", "-", [], ""))
+            code.append((m.group(2), m.group(3), [int(x) for x in m.group(4).split()], m.group(5) or ""))
         elif line.startswith(("main ", "function ")):
             code.append(("", "", [], ""))  # nothing is carried from one function into the next
             first, where = len(code) - 1, None
@@ -199,8 +207,9 @@ def global_problems(listing, takes_suite=False):
         if op in ("GETUPVAL", "SETUPVAL") and note == "_ENV":
             out.append((line, "takes the table of globals itself (`_ENV`)"))
         elif op == "SETTABUP" and note.split(" ")[0] == "_ENV":
-            m = re.match(r'_ENV "(\w+)"', note)
-            out.append((line, f"sets the global `{m.group(1) if m else loaded(i, args[1]) or '?'}`; make it `local`"))
+            m = re.match(r'_ENV "(\w+)"', note) if args[1] < 0 else None
+            out.append((line, f"sets the global `{m.group(1) if m else loaded(i, args[1]) or loaded(i - 1, args[1]) or '?'}`; "
+                              "make it `local`"))
         elif op == "GETTABUP" and note.split(" ")[0] == "_ENV":
             m = re.match(r'_ENV "(.*)"$', note)
             name = m.group(1) if m else loaded(i, args[2])
@@ -216,9 +225,11 @@ def global_problems(listing, takes_suite=False):
                     at += 1
                 _, nop, nargs, nnote = code[at]
                 kept = args[0] < held.get(i + 1, 0)  # a local variable holds the table from here on
-                if nop in ("GETTABLE", "SELF") and nargs[1] == args[0] and not kept:
+                if nop == "GETTABLE" and nargs[1] == args[0] and not kept:
                     k = re.match(r'"(.*)"$', nnote)
                     member = k.group(1) if k else loaded(at, nargs[2])
+                    if member is None and ALLOWED[name] is True:
+                        continue  # one function of it, by a name made at run time
                 if member is None:
                     out.append((line, f"uses `{name}` whole; write `{name}.<name>` where it is needed"))
                 elif ALLOWED[name] is not True and member not in ALLOWED[name]:
@@ -231,10 +242,10 @@ def load_problems(code, radio):
     which one it is, and it is one of the theme's own."""
     out = []
     for m in LOAD_RE.finditer(code):
-        name = m.group(1) or m.group(2)
-        if not name or not m.group(3):
+        name = (m.group(1) or m.group(2) or "")[1:-1]
+        if not name:
             out.append("`suite.load` takes the name of the file as a plain string")
-        elif ".." in name or name.startswith("/") or not os.path.isfile(os.path.join(radio, *name.split("/"))):
+        elif {"", ".", ".."} & set(name.split("/")) or not os.path.isfile(os.path.join(radio, *name.split("/"))):
             out.append(f"`suite.load({name!r})`: there is no such file in radio/")
     return out
 
@@ -261,36 +272,6 @@ def png_whole(path):
         if kind == b"IEND":
             return pos == len(data)
     return False
-
-
-def comment_marker_problems(text):
-    """Red lines for a marker in a long comment (`--[[ ... ]]`). `text` is the source as it stands."""
-    out, i, n = [], 0, len(text)
-    spans = []
-    while i < n:
-        c = text[i]
-        if c in "\"'":
-            j = i + 1
-            while j < n and text[j] != c and text[j] != "\n":
-                j += 2 if text[j] == "\\" else 1
-            i = j + 1
-            continue
-        m = re.match(r"(--)?\[(=*)\[", text[i:i + 80])
-        if m:
-            end = text.find("]" + m.group(2) + "]", i)
-            stop = n if end < 0 else end
-            if m.group(1):
-                spans.append((i, stop))
-            i = stop + 1
-        elif text.startswith("--", i):
-            end = text.find("\n", i)
-            i = n if end < 0 else end
-        else:
-            i += 1
-    for a, b in spans:
-        if MARKER_START in text[a:b].lower():
-            out.append("translation marker in a comment of several lines; write it in a line comment")
-    return out
 
 
 def strip_lua_comments(text):
@@ -382,7 +363,9 @@ def marker_problems(text):
             problems.append(f"translation marker is not one of the two accepted forms, "
                             f"@i18n(<key>)@ or @i18n(<key>):upper()@: {shown!r}")
         elif ESCAPE_BEFORE_RE.search(text[span[0] + 1:pos]):
-            problems.append(f"translation marker right after a backslash or a short number escape: {shown!r}")
+            problems.append(f"translation marker right after a backslash, \\z or a short number escape: {shown!r}")
+        elif text.lower().startswith(MARKER_START, m.end() - 1):
+            problems.append(f"two translation markers share one '@'; each has its own: {shown!r}")
         else:
             keys.append((m.group(1), bool(m.group(2))))
     return problems, keys
@@ -396,10 +379,10 @@ def plain_text_problems(text, filename):
         return []
     out = []
     for a, b, quote in string_spans(text):
-        if quote == "[" or not TEXT_FIELD_RE.search(text[max(0, a - 40):a]):
+        if not TEXT_FIELD_RE.search(text[max(0, a - 40):a]):
             continue
         value = text[a + 1:b]
-        if re.search(r"[A-Za-z]", value) and MARKER_START not in value:
+        if set(re.findall(r"[A-Za-z]+", value)) - UNITS and MARKER_START not in value:
             field = TEXT_FIELD_RE.search(text[max(0, a - 40):a]).group(1)
             out.append(f"'{field}' is plain text ({value[:40]!r}); text a pilot reads is a translation marker")
     return out
@@ -513,6 +496,8 @@ def own_texts(folder):
                 out.append(f"{rel}: {key!r} is {len(text)} characters long, over the {OWN_TEXT_LIMIT} limit")
             elif re.search(r"[\x00-\x09\x0b-\x1f\x7f]", text):
                 out.append(f"{rel}: {key!r} holds a control character; only a line break is accepted")
+            elif any("\ud800" <= c <= "\udfff" for c in text):
+                out.append(f"{rel}: {key!r} holds half a character (\\ud800 to \\udfff)")
             elif MARKER_START in text.lower():
                 out.append(f"{rel}: {key!r} holds a translation marker; a text is put in as it stands")
             else:
@@ -520,9 +505,9 @@ def own_texts(folder):
     return tables, out
 
 
-def check_own_texts(folder, used, languages):
+def check_own_texts(folder, used, languages, uppers=frozenset()):
     """Red lines for the theme's own texts against the keys the code uses (`used`, without the
-    prefix) and the languages theme.json lists."""
+    prefix, `uppers` the ones put in in capitals) and the languages theme.json lists."""
     tables, out = own_texts(folder)
     if out:
         return out  # a file that is not understood would only make every line below wrong
@@ -531,6 +516,14 @@ def check_own_texts(folder, used, languages):
         return ["i18n/en.json is missing: English is required for a theme with texts of its own"]
     for key in sorted(used - set(english)):
         out.append(f"the text {OWN_PREFIX + key!r} is not in i18n/en.json")
+    for lang, table in sorted(tables.items()):
+        for key in sorted(set(table) & set(english)):
+            # A text with a % sequence goes through string.format, and there a lone % is an error.
+            if FORMAT_RE.search(english[key]) and "%" in FORMAT_RE.sub("", table[key]):
+                out.append(f"i18n/{lang}.json: {key!r} goes through string.format; a per cent sign is written %% there")
+    for key in sorted(uppers & set(english)):
+        if any(x != x.upper() for x in FORMAT_RE.findall(english[key])):
+            out.append(f"{OWN_PREFIX + key!r} is put in with :upper(), which breaks its % sequence")
     for key in sorted(set(english) - used):
         out.append(f"i18n/en.json: no file uses {key!r}")
     for lang, table in sorted(tables.items()):
@@ -648,6 +641,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     desc = get("description", str)
     if desc is not None and not (0 < len(desc) <= 120):
         bad("'description' must be 1 to 120 characters")
+    if name is not None and re.search(r'["\\]', name):
+        bad("'name' holds a quote or a backslash")
     for field, value in (("name", name), ("description", desc)):
         if value is not None and re.search(r"[\x00-\x1f\x7f]", value):
             bad(f"'{field}' holds a control character")
@@ -740,8 +735,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     with open(path, encoding="utf-8", errors="replace") as f:
                         source = f.read()
                     code = strip_lua_comments(source)
-                    for msg in comment_marker_problems(source):
-                        bad(f"{rel}: {msg}")
+                    if source.lower().count(MARKER_START) != code.lower().count(MARKER_START):
+                        bad(f"{rel}: translation marker in a comment; a text put in there can end the comment")
                     if SHIPPED_PATH_RE.search(code):
                         bad(f"{rel} names a path into the suite's shipped-theme folder ('dashboard/themes/'); "
                             "load the theme's own files from the user theme folder")
@@ -781,7 +776,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         if size > RADIO_LIMIT:
             bad(f"radio/ is {size} bytes, over the {RADIO_LIMIT} limit")
         own = {k[len(OWN_PREFIX):] for k, _ in keys_used if k.startswith(OWN_PREFIX)}
-        for msg in check_own_texts(folder, own, languages or ()):
+        uppers = {k[len(OWN_PREFIX):] for k, up in keys_used if up and k.startswith(OWN_PREFIX)}
+        for msg in check_own_texts(folder, own, languages or (), uppers):
             bad(msg)
         suite_keys = [(k, up) for k, up in keys_used if not k.startswith(OWN_PREFIX)]
         if suite_keys and suite_root:
@@ -800,9 +796,10 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         with open(page, encoding="utf-8", errors="replace") as f:
             shown = re.sub(r"<!--.*?-->", "", f.read(), flags=re.S)
         want, other = (MAINTAINED_LINE, TESTED_LINE) if tid in maintained else (TESTED_LINE, MAINTAINED_LINE)
-        if want not in shown:
+        lines = {x.strip() for x in shown.splitlines()}
+        if want not in lines:
             bad(f"README.md does not have the line {want!r}")
-        if other in shown:
+        if other in lines:
             bad(f"README.md says {other!r}, which is not what {MAINTAINED} says")
         for phase in ALWAYS:
             if not re.search(r"!\[.*?\]\(\s*(?:\./)?screenshots/" + phase + r"\.png\s*[)\s]", shown):
@@ -956,6 +953,7 @@ def make_fixture(root, tid="sample"):
                     "local C = suite.load(\"colours.lua\")\nlocal pick = rfsuite --[[ the prompt ]] .batteryPick\n"
                     "local dark, w = lcd.RGB(1, 2, 3), lcd.sizeText(\"x\", SMLSIZE)\n"
                     "local floor, now = math.floor, getTime and getTime() or 0\n"
+                    "local units = {}\nunits.label = \"V\"\nunits.text = \"km/h\"\nunits.title = \"mW\"\nlocal D = suite.load \"colours.lua\"\nlocal key = \"max\"\nlocal biggest = math[key]\n"
                     "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
                     "return { layout = {}, boxes = {} }\n")
@@ -963,18 +961,17 @@ def make_fixture(root, tid="sample"):
     with open(os.path.join(t, "radio", "colours.lua"), "w", newline="\n") as f:
         f.write("local t = { " + ", ".join(f'"c{i}"' for i in range(300)) + " }\n"
                 "t.a = string.format(\"%d\", tonumber(\"1\"))\nt.b = lcd.RGB(0, 0, 0)\nreturn t\n")
-    # Both accepted marker forms in double-quoted strings; a marker in a comment is not code; a unit
+    # Both accepted marker forms in double-quoted strings; a unit
     # is not text a pilot reads as a word.
     with open(os.path.join(t, "radio", "inflight.lua"), "w", newline="\n") as f:
-        f.write('-- @i18n(not|code)@\n'
-                'local title = "@i18n(widgets.dashboard.sample)@"\n'
+        f.write('local title = "@i18n(widgets.dashboard.sample)@"\n'
                 'local upper = "@i18n(widgets.dashboard.sample):upper()@ / @i18n(widgets.dashboard.sample)@"\n'
                 'local e = "\\\\@i18n(theme.left)@ \\065@i18n(theme.left)@"\n'
-                'local own = "@i18n(theme.colour)@ / @i18n(theme.left):upper()@"\n'
+                'local own = "@i18n(theme.left)@@i18n(theme.colour):upper()@"\n'
                 'return { layout = {}, boxes = { { type = "text", title = title, unit = "V" } } }\n')
     # Texts of the theme's own: a line break and quotes are fine, and a language nobody declared may
     # be unfinished.
-    write_texts(t, "en", {"colour": "Colour\nof \"it\"", "left": "%d left, 100 %% of %.1f"})
+    write_texts(t, "en", {"colour": "Colour\nof \"it\", 100% full, 100%max / 50%", "left": "%d left, 100 %% of %.1f"})
     write_texts(t, "de", {"colour": "Farbe", "left": "%d \u00fcbrig, 100 %% von %.1f"})
     write_texts(t, "fr", {"colour": "Couleur"})
     # configure.lua names keys with an English fallback, by the suite's contract.
@@ -1054,6 +1051,9 @@ def self_test():
         "declared language with a gap": (lambda t: write_texts(t, "de", {"colour": "Farbe"}), "i18n/de.json has no text for 1 key(s): left"),
         "declared language without its file": (lambda t: os.remove(os.path.join(t, "i18n", "de.json")), "i18n/de.json has no text for 2 key(s)"),
         "% sequence changed": (lambda t: write_texts(t, "de", dict(en, left="%s left, 100 %% of %.1f")), "does not have the % sequences"),
+        "lone % in a text for string.format": (lambda t: write_texts(t, "de", dict(en, left="%d left, 100 % of %.1f")), "a per cent sign is written %%"),
+        "lone % at the end": (lambda t: [write_texts(t, "en", dict(en, colour="%d left")), write_texts(t, "de", dict(en, colour="%d %"))], "a per cent sign is written %%"),
+        "half a character": (lambda t: write_texts(t, "de", '{"colour": "a \\ud800", "left": "x"}'), "holds half a character"),
         "own key twice": (lambda t: write_texts(t, "en", '{"left": "a", "left": "b"}'), "stands there twice"),
         "own texts nested": (lambda t: write_texts(t, "en", {"colour": {"a": "b"}}), "'colour' has no text"),
         "own key with the prefix": (lambda t: write_texts(t, "en", {"theme.colour": "Colour"}), "must match ^[a-z0-9_]+$"),
@@ -1093,8 +1093,30 @@ def self_test():
         "too many files": (lambda t: [open(os.path.join(t, "radio", f"f{i}.lua"), "w").close() for i in range(RADIO_FILES)], f"over the {RADIO_FILES} limit"),
         "file name not ASCII": (lambda t: open(os.path.join(t, "radio", "f\u00fcr.lua"), "w").close(), "printable ASCII"),
         "the updater's record": (lambda t: os.makedirs(os.path.join(t, "radio", "installed.json")), "updater's own record"),
+        "marker in a comment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            '-- @i18n(widgets.dashboard.sample)@\n'), "marker in a comment"),
+        "marker in a comment behind a \\z string": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local w = "A\\z\n  " --[=[\n@i18n(theme.left)@\n]=]\n'), "marker in a comment"),
+        "two markers with one @": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local w = "@i18n(theme.left)@i18n(theme.colour)@"\n'), "share one '@'"),
+        "marker after \\z": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local w = "A\\z\n  @i18n(theme.left)@"\n'), "right after a backslash"),
+        "% sequence in capitals": (lambda t: [write_texts(t, x, dict(en, colour="%d Colours")) for x in ("en", "de")]
+                                   + [open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+                                       'local w = "@i18n(theme.colour):upper()@"\n')], "breaks its % sequence"),
+        "plain title set on a table": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local b = {}\nb.title = "Voltage"\n'), "'title' is plain text"),
+        "plain title in brackets": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local b = {}\nb.title = ("Voltage")\n'), "'title' is plain text"),
+        "% sequence without digits in capitals": (lambda t: [write_texts(t, x, dict(en, colour="%.f rpm")) for x in ("en", "de")]
+                                                  + [open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+                                                      'local w = "@i18n(theme.colour):upper()@"\n')], "breaks its % sequence"),
+        "plain title in long brackets": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local b = { title = [=[Voltage]=] }\n'), "'title' is plain text"),
+        "name with a quote": (lambda t: edit_manifest(t, name='Sam"ple'), "holds a quote"),
+        "page that denies the line": (lambda t: write_page(os.path.join(t, "README.md"), tested="It is false: " + TESTED_LINE), "does not have the line"),
         "marker in a long comment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
-            '--[[ x\n@i18n(widgets.dashboard.sample)@ ]]\n'), "comment of several lines"),
+            '--[[ x\n@i18n(widgets.dashboard.sample)@ ]]\n'), "marker in a comment"),
         "marker after a backslash": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             'local q = "\\@i18n(widgets.dashboard.sample)@"\n'), "right after a backslash"),
         "marker after a short escape": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
@@ -1160,6 +1182,11 @@ def self_test():
         "suite under another name": ("local s = suite", "hands `suite` on"),
         "suite handed to a function": ("local function f(x) end\nf(suite)", "hands `suite` on"),
         "a metatable": ('getmetatable("").__index = nil', "uses `getmetatable`"),
+        "a table handed on as self": ("table:insert(1)", "uses `table` whole"),
+        "a table of the radio behind a very long list": (
+            "local t = { " + "1," * 25551 + " }\nlocal l = lcd\nlocal c = l.RGB", "uses `lcd` whole"),
+        "a global set to a text, behind many constants": (
+            'local ok = "ok"\n' + many + 'mine = "ok"', "sets the global `mine`"),
         "suite.load by a variable": ('local n = "colours.lua"\nlocal c = suite.load(n)', "as a plain string"),
         "suite.load by a joined name": ('local c = suite.load("co" .. "lours.lua")', "as a plain string"),
         "suite.load under another name": ("local l = suite.load", "as a plain string"),
@@ -1342,18 +1369,7 @@ def self_test():
         if not any("'widgets.dashboard.nowhere' is not in the suite's English table" in p for p in found):
             print(f"FAIL unknown key: not named (got: {found})")
             failures += 1
-        # A marker continued over a line break with \z is valid Lua and an accepted marker; a
-        # marker in a comment is not code and is not looked up; a .LUA file is read like .lua.
-        root = os.path.join(tmp, "keys_edges")
-        t = make_fixture(root)
-        open(os.path.join(t, "radio", "preflight.lua"), "a").write(
-            'local j = "prefix \\z\n    @i18n(widgets.dashboard.sample)@"\n'
-            '-- @i18n(widgets.dashboard.nowhere)@\n')
-        found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
-        key_cases += 1
-        if found:
-            print(f"FAIL \\z marker or commented marker: red ({found})")
-            failures += 1
+        # A .LUA file is read like .lua.
         root = os.path.join(tmp, "keys_upper_ext")
         t = make_fixture(root)
         open(os.path.join(t, "radio", "EXTRA.LUA"), "w").write('return "@i18n(widgets.dashboard.nowhere)@"\n')
@@ -1427,6 +1443,9 @@ def main():
     if not paths and os.path.isdir(themes_dir):
         paths = sorted(os.path.join(themes_dir, d) for d in os.listdir(themes_dir)
                        if os.path.isdir(os.path.join(themes_dir, d)))
+    if not os.path.isfile(os.path.join(repo_root, MAINTAINED)):
+        print(f"RED  {MAINTAINED} is missing; it is [] while no theme is marked")
+        return 1
     if not paths:
         problems = []
         read_maintained(repo_root, a.base, problems)

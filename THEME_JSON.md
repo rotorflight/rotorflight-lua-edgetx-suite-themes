@@ -48,7 +48,7 @@ them too. The CI check compares them.
 | --- | --- | --- | --- |
 | `schema` | yes | integer | `1`. Raised only if this format ever changes incompatibly. |
 | `id` | yes | string | Equal to the folder name under `themes/`. `^[a-z0-9][a-z0-9-]{1,23}$`: lower case letters, digits and `-`, 2 to 24 characters, and not a name Windows reserves (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). It is also the folder name on the radio. See *The id* below. |
-| `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. |
+| `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. No quote and no backslash. |
 | `description` | yes | string | One sentence, at most 120 characters, in English. |
 | `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/`. |
 | `maintainers` | yes | array of strings | GitHub handles without `@`, at least one. The first is the main contact. |

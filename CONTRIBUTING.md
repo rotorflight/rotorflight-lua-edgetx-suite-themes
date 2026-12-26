@@ -66,7 +66,8 @@ settings page with one option. To make it yours:
   without notice.
 - **Use only the names below.** The CI check reads from the Lua compiler what a file takes from the
   radio, and refuses every other name, however it is written. If your theme needs something that is
-  not here or not in the contract, ask for it in the suite's repository.
+  not here or not in the contract, ask for it in the suite's repository. The full list is `ALLOWED` in
+  `tools/lint_themes.py`.
 
   | What | Names |
   | --- | --- |
@@ -109,7 +110,7 @@ sense. A settings page (`configure.lua`) names its labels the same way.
 - **Two forms, inside one double-quoted Lua string:** `"@i18n(<key>)@"`, and
   `"@i18n(<key>):upper()@"` for the text in capitals, for example
   `title = "@i18n(widgets.dashboard.fields.current_title)@"`. A marker may stand inside a longer
-  string. No other form is accepted. Capitals are made when the marker is replaced, which handles
+  string, not in a comment and not right behind a backslash, `\z` or a number escape of one or two digits. No other form is accepted. Capitals are made when the marker is replaced, which handles
   every language; Lua's `string.upper` on the radio does not (it leaves letters with accents or umlauts small).
 - **Take the suite's texts where it has them.** A key such as `widgets.dashboard.voltage` names a
   text in the suite's tables. It must exist in the suite's English table at every release listed in
@@ -130,7 +131,8 @@ sense. A settings page (`configure.lua`) names its labels the same way.
   - A key is lower case letters, digits and `_`, at most 48 characters. A text is at most 200
     characters; `\n` is a line break.
   - Where a text goes through `string.format`, every language keeps its `%d` or `%.1f`, in the same
-    order. CI compares them.
+    order, and writes a per cent sign as `%%`. CI compares them. Such a text is not put in with
+    `:upper()`, and does not use the form with a space, `% d`, which the check takes for plain text.
 - **`languages` in `theme.json` lists the languages the theme is fully translated in**, always
   including `en`, so that a pilot and the updater know what there is. CI checks that every text, the
   suite's and your own, is there in each of them. A text that is missing in the pilot's language is
@@ -166,7 +168,7 @@ reviewer runs it before approving.
 | What | Limit |
 | --- | --- |
 | `radio/` in total | 300 KB |
-| Files in `radio/` | 400, Lua source and PNG pictures only, names in printable ASCII |
+| Files in `radio/` | 400, Lua source and PNG pictures only, names in printable ASCII, at most 200 characters with their folder |
 | One picture in `radio/` | PNG, no larger in either direction than the largest screen size the theme declares |
 | One screenshot | 300 KB |
 
