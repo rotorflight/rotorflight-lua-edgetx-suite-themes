@@ -23,6 +23,7 @@ It reads every theme folder and fails on:
 | Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
 | Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`: what a theme needs comes through the suite's theme contract |
+| Contract version | `contract` in `theme.json` and in `radio/init.lua` the same whole number; at each tested suite release (job 2) not above the version that release keeps |
 | Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
 | Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
 | Page | `README.md` present and showing the three phase screenshots |

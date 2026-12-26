@@ -26,6 +26,8 @@ What it checks, per theme folder:
     field is red outside configure.lua (whose `label` and `group` are key names by the suite's
     contract); every such text is a translation marker. Text a theme draws by other routes is the
     review's to check;
+  * EdgeTX: `contract` in theme.json a whole number from 1 and the same in init.lua; with --suite-root
+    not above the version the suite keeps at that checkout (CONTRACT_SOURCE);
   * with --suite-root: every marker key is in the suite's English table at that checkout, looked
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
@@ -294,7 +296,22 @@ def init_facts(text):
         if not m:
             return None
         return m.group(1) if m.group(1) is not None else m.group(2)
-    return {"name": field("name")}
+    number = re.search(r"(?<![\w.])contract\s*=\s*(\d+)\s*[,;}\n]", code)
+    return {"name": field("name"), "contract": int(number.group(1)) if number else None}
+
+
+# Where a suite release says which version of the theme contract it keeps.
+CONTRACT_SOURCE = "src/rfsuite/widgets/dashboard/theme_api.lua"
+
+
+def suite_contract(suite_root):
+    """The version of the theme contract at a checkout of the suite, 0 where it has none."""
+    try:
+        with open(os.path.join(suite_root, *CONTRACT_SOURCE.split("/")), encoding="utf-8") as f:
+            m = re.search(r"^local CONTRACT = (\d+)\s*$", f.read(), re.M)
+    except OSError:
+        return 0
+    return int(m.group(1)) if m else 0
 
 
 def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=None, internals=True):
@@ -399,6 +416,14 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 facts = init_facts(f.read())
             if suite == "edgetx" and facts.get("name") != name:
                 bad(f"name in init.lua ({facts.get('name')!r}) differs from theme.json ({name!r})")
+            if suite == "edgetx" and internals:
+                contract = m.get("contract")
+                if type(contract) is not int or contract < 1:
+                    bad("theme.json: 'contract' must be the version of the suite's theme contract the theme needs, a whole number from 1")
+                elif facts["contract"] != contract:
+                    bad(f"contract in init.lua ({facts['contract']}) differs from theme.json ({contract})")
+                elif suite_root and suite_contract(suite_root) < contract:
+                    bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root) or 'none'}")
         size = 0
         keys_used = []
         largest = max((tuple(map(int, r.split("x"))) for r in res), default=None)
@@ -549,7 +574,7 @@ def write_png(path, w, h, pad=0):
         f.write(data + b"\0" * pad)
 
 
-INIT_LUA = ('local init = {\n  name = "Sample",\n  preflight = "preflight.lua",\n'
+INIT_LUA = ('local init = {\n  name = "Sample",\n  contract = 1,\n  preflight = "preflight.lua",\n'
             '  inflight = "inflight.lua",\n  postflight = "postflight.lua",\n'
             '  configure = "configure.lua",\n  -- title = "Not code",  (a comment is not looked at)\n'
             '  pages = { { id = "look", title = "@i18n(widgets.dashboard.sample)@" } },\n}\nreturn init\n')
@@ -583,7 +608,7 @@ def make_fixture(root, tid="sample"):
     with open(os.path.join(t, "radio", "configure.lua"), "w", newline="\n") as f:
         f.write('return { { key = "warn", label = "widgets.dashboard.warning", fallback = "Warning" } }\n')
     manifest = {"schema": 1, "id": tid, "name": "Sample", "description": "A test theme.",
-                "version": "1.0.0", "maintainers": ["octocat"],
+                "version": "1.0.0", "maintainers": ["octocat"], "contract": 1,
                 "suite": {"tested": ["snapshot/0.3.0", "release/2.3.0-RC2"]},
                 "resolutions": ["800x480", "480x320"], "languages": ["en", "de"], "licence": "GPL-3.0-only"}
     with open(os.path.join(t, "theme.json"), "w") as f:
@@ -641,6 +666,9 @@ def self_test():
             '_G.mine = 1\n'), "the global table"),
         "the environment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             'local l = _ENV.load\n'), "the global table"),
+        "no contract version": (lambda t: edit_manifest(t, contract=None), "'contract' must be the version"),
+        "contract version as text": (lambda t: edit_manifest(t, contract="1"), "'contract' must be the version"),
+        "contract version differs from init.lua": (lambda t: edit_manifest(t, contract=2), "contract in init.lua (1) differs"),
         "tested version without tag prefix": (lambda t: edit_manifest(t, suite={"tested": ["0.3.0"]}), "suite.tested"),
         "no languages": (lambda t: edit_manifest(t, languages=None), "has no 'languages'"),
         "languages without en": (lambda t: edit_manifest(t, languages=["de"]), "must include 'en'"),
@@ -736,7 +764,27 @@ def self_test():
                 "        node = node.get('translation') or node.get('english')",
                 "    return (node, None) if isinstance(node, str) else None",
                 ""]))
+        api = os.path.join(suite, *CONTRACT_SOURCE.split("/"))
+        os.makedirs(os.path.dirname(api))
+        with open(api, "w") as f:
+            f.write("local CONTRACT = 1\n")
         key_cases = 0
+        # A theme that needs more than the release keeps, and a release that has no contract at all.
+        for label, source, expect in (("newer", "local CONTRACT = 1\n", "needs version 2 of the theme contract, the suite keeps 1"),
+                                      ("none", "", "needs version 2 of the theme contract, the suite keeps none")):
+            root = os.path.join(tmp, "contract_" + label)
+            t = make_fixture(root)
+            edit_manifest(t, contract=2)
+            edit_init(t, "contract = 1", "contract = 2")
+            with open(api, "w") as f:
+                f.write(source)
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
+            key_cases += 1
+            if not any(expect in p for p in found):
+                print(f"FAIL contract {label}: no red line containing {expect!r} (got: {found})")
+                failures += 1
+            with open(api, "w") as f:
+                f.write("local CONTRACT = 1\n")
         root = os.path.join(tmp, "keys_green")
         t = make_fixture(root)
         found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)

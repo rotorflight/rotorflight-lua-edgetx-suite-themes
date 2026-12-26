@@ -71,8 +71,9 @@ not support third-party themes. Please do not open issues about a theme from thi
 the suite's tracker. If you think the suite itself is at fault, first check whether the problem
 also happens with the shipped *Default* theme.
 
-A theme is only tested with the suite releases it lists. On any other release it may work, look
-wrong or not load at all.
+A theme names the version of the suite's theme contract it needs, and the suite releases it was tested
+with. A suite that keeps an older version of the contract cannot run it. On a release it was not tested
+with it may work, but nobody has tried it.
 
 ## Contributing
 

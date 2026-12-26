@@ -263,10 +263,13 @@ def make_fixture(checkout, tag, tmp):
     shutil.copytree(src, os.path.join(folder, "radio"))
     name = None
     with open(os.path.join(folder, "radio", "init.lua"), encoding="utf-8") as f:
-        m = re.search(r'name\s*=\s*"([^"]+)"', f.read())
+        text = f.read()
+        m = re.search(r'name\s*=\s*"([^"]+)"', text)
         name = m.group(1) if m else "Fixture"
+        m = re.search(r"\bcontract\s*=\s*(\d+)", text)
+        contract = int(m.group(1)) if m else 1
     manifest = {"schema": 1, "id": "fixture", "name": name, "description": "Fixture for a tooling change.",
-                "version": "1.0.0", "maintainers": ["fixture"], "suite": {"tested": [tag]},
+                "version": "1.0.0", "maintainers": ["fixture"], "contract": contract, "suite": {"tested": [tag]},
                 "resolutions": ["800x480"], "languages": ["en"], "licence": "GPL-3.0-only"}
     with open(os.path.join(folder, "theme.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f)
