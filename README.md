@@ -48,13 +48,13 @@ theme's texts into your language. Until then a theme is installed by hand, in En
 5. On the radio, choose the theme in the suite's dashboard theme selector.
 
 **Every text in a theme is a translation marker** such as `"@i18n(<key>)@"`, which names a text
-in the suite's language tables. The suite does not replace the markers of a user theme on the
+in the suite's language tables or, with `theme.` in front of the key, in the theme's `i18n/` folder. The suite does not replace the markers of a user theme on the
 radio; the updater's theme step will do it. Copied by hand as it is, a theme shows the markers as they are, for example
 `@i18n(widgets.dashboard.fields.current_title)@` where a title should be. So before copying,
-replace them on a copy of `radio/` with the suite's own resolver and its English table, as
+let `tools/fill_texts.py` make a copy of `radio/` with the texts put in, as
 [CONTRIBUTING.md](CONTRIBUTING.md) describes for testing. That gives the theme in English.
 
-Do not copy `screenshots/` or `theme.json` to the radio. They are for this repository and the
+Do not copy `screenshots/`, `i18n/` or `theme.json` to the radio. They are for this repository and the
 updater, and the radio does not need them.
 
 If a theme cannot be loaded, the dashboard shows the suite's *Default* theme in its place. After

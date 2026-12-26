@@ -55,7 +55,7 @@ them too. The CI check compares them.
 | `contract` | yes | integer | The version of the suite's theme contract the theme needs, from 1, and the same `contract` in `radio/init.lua`. The suite's contract page says what each version brought. Take the lowest that has what the theme uses: every suite with that version or a later one can run it. |
 | `suite.tested` | yes | array of strings | Published suite releases this exact theme version was run on, on a radio or in the radio system's simulator, by their full release tag, for example `snapshot/0.3.0`. No branch names. |
 | `resolutions` | yes | array of strings | Screen sizes the theme was built and checked for. Only the sizes the suite supports (see the README's table). |
-| `languages` | yes | array of strings | The languages the theme is fully translated in, as the suite names its language tables (`en`, `de`, `pt-br`). Always includes `en`. CI checks that every key the theme uses has a real translation in each, at every release in `suite.tested`. See [CONTRIBUTING.md](CONTRIBUTING.md#text-a-pilot-reads). |
+| `languages` | yes | array of strings | The languages the theme is fully translated in, as the suite names its language tables (`en`, `de`, `pt-br`). Always includes `en`. CI checks that every text has a translation in each: the suite's at every release in `suite.tested`, the theme's own in `i18n/`. See [CONTRIBUTING.md](CONTRIBUTING.md#text-a-pilot-reads). |
 | `licence` | yes | string | `GPL-3.0-only` (see *Licence* in CONTRIBUTING). |
 | `status` | no | string | `active` (the default) or `unmaintained`. Set by the repository's maintainers, not by the theme's. See *When a theme is retired*. |
 

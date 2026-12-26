@@ -9,7 +9,7 @@ return function()
   function M.build(ctx)
     local options, controls = ctx.options.load(OPTIONS), ctx.controls
     local children, x, y, w = ctx.children, ctx.x, ctx.y, ctx.w
-    controls.appendSectionHeader(children, x, y, w, "@i18n(widgets.dashboard.battery)@", true, function() end)
+    controls.appendSectionHeader(children, x, y, w, "@i18n(theme.battery_tile)@", true, function() end)
     controls.appendNumberField(children, x, y + controls.SECTION_H, w, "@i18n(widgets.dashboard.warning)@", {
       min = 5,
       max = 50,

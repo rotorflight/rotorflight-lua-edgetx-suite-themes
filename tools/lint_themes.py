@@ -12,23 +12,28 @@ Exit status 0 when every theme is green, 1 when one is red, 2 on a usage error.
 What it checks, per theme folder:
   * theme.json: present, valid JSON, every required field with the right type and form
     (THEME_JSON.md), id equal to the folder name and not a name Windows reserves, ids unique;
-  * only theme.json, README.md, radio/ and screenshots/ in the folder; no symbolic links; no file
+  * only theme.json, README.md, radio/, screenshots/ and i18n/ in the folder; no symbolic links; no file
     name containing a backslash, a colon or another character a FAT card or Windows refuses;
   * radio/: no string naming the suite's shipped-theme folder (`dashboard/themes/`), init.lua
     present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
     every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
     unless --no-luac), total size and picture sizes within the limits;
   * EdgeTX, contract only: no use of the suite's own table `rfsuite` (but `rfsuite.batteryPick`),
-    of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`;
+    of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and nothing on
+    `suite` or the drawing context that the contract does not have (SUITE_FIELDS);
   * translation markers: every `@i18n(` in a .lua file is one of the two accepted forms,
     `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string;
+  * the theme's own texts, i18n/<language>.json: one flat object of key and text per file, no key
+    twice, en.json with every `theme.` key the code uses and none it does not, no key in another
+    language that English lacks, every key in each language of `languages`, and the same `%`
+    sequences (`%d`, `%.1f`) in every language;
   * text a pilot reads: a plain string with letters in a `title`, `subtitle`, `label` or `text`
     field is red outside configure.lua (whose `label` and `group` are key names by the suite's
     contract); every such text is a translation marker. Text a theme draws by other routes is the
     review's to check;
   * EdgeTX: `contract` in theme.json a whole number from 1 and the same in init.lua; with --suite-root
     not above the version the suite keeps at that checkout (CONTRACT_SOURCE);
-  * with --suite-root: every marker key is in the suite's English table at that checkout, looked
+  * with --suite-root: every other marker key is in the suite's English table at that checkout, looked
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
     that language's table; Ethos: the entry is there and not marked `needs_translation`);
@@ -64,7 +69,7 @@ SUITES = {
               "english_table": "src/rfsuite/i18n/en.json"},
 }
 ALWAYS = ("preflight", "inflight", "postflight")
-ALLOWED_TOP = {"theme.json", "README.md", "radio", "screenshots"}
+ALLOWED_TOP = {"theme.json", "README.md", "radio", "screenshots", "i18n"}
 REQUIRED = {"schema": int, "id": str, "name": str, "description": str, "version": str,
             "maintainers": list, "suite": dict, "resolutions": list, "languages": list,
             "licence": str}
@@ -92,6 +97,17 @@ INTERNAL_RES = (
 # string.upper on the radio does not.
 MARKER_START = "@i18n("
 MARKER_RE = re.compile(r"@i18n\(\s*([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*\)(:upper\(\))?@")
+# A marker for a text of the theme's own (i18n/<language>.json). The suite's tables have no `theme`
+# at their top, so a key the suite adds later never changes a theme's text.
+OWN_PREFIX = "theme."
+OWN_KEY_RE = re.compile(r"^[a-z0-9_]{1,48}$")
+OWN_TEXT_LIMIT = 200
+FORMAT_RE = re.compile(r"%(?:%|[-+ #0]*\d*(?:\.\d+)?[A-Za-z])")
+# What version 1 of the contract puts on `suite`. The drawing context has more names than a list here
+# should repeat, so of those only the one that is planned and not there yet is refused.
+SUITE_FIELDS = {"contract", "path", "dir", "load"}
+SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
+LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
 # Fields whose string the suite shows to the pilot as it is.
 TEXT_FIELD_RE = re.compile(r"(?<![\w.])(title|subtitle|label|text)\s*=\s*$")
 SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
@@ -287,6 +303,79 @@ def check_keys(markers, suite, suite_root, languages=()):
     return out
 
 
+def own_texts(folder):
+    """The theme's own texts as {language: {key: text}}, and red lines for files that are not in
+    the form the updater reads."""
+    base, tables, out = os.path.join(folder, "i18n"), {}, []
+    if not os.path.isdir(base) or os.path.islink(base):
+        return tables, out
+
+    def pairs(items):
+        seen = set()
+        for k, _ in items:
+            if k in seen:
+                raise ValueError(f"the key {k!r} stands there twice")
+            seen.add(k)
+        return dict(items)
+    for name in sorted(os.listdir(base)):
+        rel, path = "i18n/" + name, os.path.join(base, name)
+        lang = name[:-5] if name.endswith(".json") else ""
+        if not LANGUAGE_RE.match(lang) or not os.path.isfile(path) or os.path.islink(path):
+            out.append(f"{rel}: i18n/ holds one file per language, named like en.json or pt-br.json")
+            continue
+        try:
+            with open(path, encoding="utf-8") as f:
+                table = json.load(f, object_pairs_hook=pairs)
+        except ValueError as e:
+            out.append(f"{rel} cannot be read as JSON in UTF-8: {e}")
+            continue
+        if not isinstance(table, dict):
+            out.append(f"{rel} is not an object of keys and texts")
+            continue
+        tables[lang] = {}
+        for key, text in table.items():
+            if not OWN_KEY_RE.match(key):
+                out.append(f"{rel}: the key {key!r} must match ^[a-z0-9_]+$, at most 48 characters, without {OWN_PREFIX!r}")
+            elif not isinstance(text, str) or not text.strip():
+                out.append(f"{rel}: {key!r} has no text")
+            elif len(text) > OWN_TEXT_LIMIT:
+                out.append(f"{rel}: {key!r} is {len(text)} characters long, over the {OWN_TEXT_LIMIT} limit")
+            elif re.search(r"[\x00-\x09\x0b-\x1f\x7f]", text):
+                out.append(f"{rel}: {key!r} holds a control character; only a line break is accepted")
+            elif MARKER_START in text.lower():
+                out.append(f"{rel}: {key!r} holds a translation marker; a text is put in as it stands")
+            else:
+                tables[lang][key] = text
+    return tables, out
+
+
+def check_own_texts(folder, used, languages):
+    """Red lines for the theme's own texts against the keys the code uses (`used`, without the
+    prefix) and the languages theme.json lists."""
+    tables, out = own_texts(folder)
+    if out:
+        return out  # a file that is not understood would only make every line below wrong
+    english = tables.get("en", {})
+    if "en" not in tables and (used or tables):
+        return ["i18n/en.json is missing: English is required for a theme with texts of its own"]
+    for key in sorted(used - set(english)):
+        out.append(f"the text {OWN_PREFIX + key!r} is not in i18n/en.json")
+    for key in sorted(set(english) - used):
+        out.append(f"i18n/en.json: no file uses {key!r}")
+    for lang, table in sorted(tables.items()):
+        for key in sorted(set(table) - set(english)):
+            out.append(f"i18n/{lang}.json: {key!r} is not in i18n/en.json")
+        for key in sorted(set(table) & set(english)):
+            if FORMAT_RE.findall(table[key]) != FORMAT_RE.findall(english[key]):
+                out.append(f"i18n/{lang}.json: {key!r} does not have the % sequences of the English text")
+    for lang in languages:
+        missing = sorted(set(english) - set(tables.get(lang, {})))
+        if missing:
+            out.append(f"language {lang!r} is declared, but i18n/{lang}.json has no text for "
+                       f"{len(missing)} key(s): {', '.join(missing[:8])}{' ...' if len(missing) > 8 else ''}")
+    return out
+
+
 def init_facts(text):
     """What the checks need from init.lua, read as text without comments."""
     code = strip_lua_comments(text)
@@ -460,6 +549,10 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                             if pattern.search(bare):
                                 bad(f"{rel} uses {what}; take what the theme needs from the suite's theme contract "
                                     "(`suite` and the settings page's context)")
+                        for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS):
+                            bad(f"{rel}: the theme contract has no `suite.{used}`")
+                        for used in sorted(set(LATER_RE.findall(bare))):
+                            bad(f"{rel}: the theme contract has no `ctx.{used}`")
                     marker_bad, marker_keys = marker_problems(code)
                     for msg in marker_bad + plain_text_problems(code, fn):
                         bad(f"{rel}: {msg}")
@@ -470,8 +563,12 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                         bad(f"{rel} does not compile: {(r.stderr or r.stdout).strip()}")
         if size > RADIO_LIMIT:
             bad(f"radio/ is {size} bytes, over the {RADIO_LIMIT} limit")
-        if keys_used and suite_root:
-            for msg in check_keys(keys_used, suite, suite_root, languages or ()):
+        own = {k[len(OWN_PREFIX):] for k, _ in keys_used if k.startswith(OWN_PREFIX)}
+        for msg in check_own_texts(folder, own, languages or ()):
+            bad(msg)
+        suite_keys = [(k, up) for k, up in keys_used if not k.startswith(OWN_PREFIX)]
+        if suite_keys and suite_root:
+            for msg in check_keys(suite_keys, suite, suite_root, languages or ()):
                 bad(msg)
 
     shots = os.path.join(folder, "screenshots")
@@ -586,6 +683,12 @@ def write_page(path, phases=ALWAYS):
         f.write("# Sample\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases))
 
 
+def write_texts(t, lang, table):
+    os.makedirs(os.path.join(t, "i18n"), exist_ok=True)
+    with open(os.path.join(t, "i18n", lang + ".json"), "w", encoding="utf-8", newline="\n") as f:
+        f.write(table if isinstance(table, str) else json.dumps(table, ensure_ascii=False))
+
+
 def make_fixture(root, tid="sample"):
     t = os.path.join(root, "themes", tid)
     os.makedirs(os.path.join(t, "radio"))
@@ -603,7 +706,13 @@ def make_fixture(root, tid="sample"):
         f.write('-- @i18n(not|code)@\n'
                 'local title = "@i18n(widgets.dashboard.sample)@"\n'
                 'local upper = "@i18n(widgets.dashboard.sample):upper()@ / @i18n(widgets.dashboard.sample)@"\n'
+                'local own = "@i18n(theme.colour)@ / @i18n(theme.left):upper()@"\n'
                 'return { layout = {}, boxes = { { type = "text", title = title, unit = "V" } } }\n')
+    # Texts of the theme's own: a line break and quotes are fine, and a language nobody declared may
+    # be unfinished.
+    write_texts(t, "en", {"colour": "Colour\nof \"it\"", "left": "%d left, 100 %% of %.1f"})
+    write_texts(t, "de", {"colour": "Farbe", "left": "%d \u00fcbrig, 100 %% von %.1f"})
+    write_texts(t, "fr", {"colour": "Couleur"})
     # configure.lua names keys with an English fallback, by the suite's contract.
     with open(os.path.join(t, "radio", "configure.lua"), "w", newline="\n") as f:
         f.write('return { { key = "warn", label = "widgets.dashboard.warning", fallback = "Warning" } }\n')
@@ -645,6 +754,8 @@ def self_test():
     def rename_dir(t, a, b):
         os.rename(os.path.join(t, *a.split("/")), os.path.join(t, *b.split("/")))
 
+    en = {"colour": "Colour", "left": "%d left, 100 %% of %.1f"}
+
     # label -> (mutation, a fragment the red message must contain)
     mutations = {
         "missing field": (lambda t: edit_manifest(t, licence=None), "has no 'licence'"),
@@ -666,6 +777,28 @@ def self_test():
             '_G.mine = 1\n'), "the global table"),
         "the environment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             'local l = _ENV.load\n'), "the global table"),
+        "a name the contract does not have": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'suite.read("pid", print)\n'), "has no `suite.read`"),
+        "a context name of a later contract": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local function p(ctx) ctx.saveOptions({}) end\n'), "has no `ctx.saveOptions`"),
+        "own text not in English": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
+            'local o = "@i18n(theme.nowhere)@"\n'), "'theme.nowhere' is not in i18n/en.json"),
+        "own texts without English": (lambda t: os.remove(os.path.join(t, "i18n", "en.json")), "i18n/en.json is missing"),
+        "no i18n folder at all": (lambda t: shutil.rmtree(os.path.join(t, "i18n")), "i18n/en.json is missing"),
+        "own text nobody uses": (lambda t: [write_texts(t, x, dict(en, old="Old")) for x in ("en", "de")], "no file uses 'old'"),
+        "own text only in another language": (lambda t: write_texts(t, "fr", {"neu": "x"}), "i18n/fr.json: 'neu' is not in"),
+        "declared language with a gap": (lambda t: write_texts(t, "de", {"colour": "Farbe"}), "i18n/de.json has no text for 1 key(s): left"),
+        "declared language without its file": (lambda t: os.remove(os.path.join(t, "i18n", "de.json")), "i18n/de.json has no text for 2 key(s)"),
+        "% sequence changed": (lambda t: write_texts(t, "de", dict(en, left="%s left, 100 %% of %.1f")), "does not have the % sequences"),
+        "own key twice": (lambda t: write_texts(t, "en", '{"left": "a", "left": "b"}'), "stands there twice"),
+        "own texts nested": (lambda t: write_texts(t, "en", {"colour": {"a": "b"}}), "'colour' has no text"),
+        "own key with the prefix": (lambda t: write_texts(t, "en", {"theme.colour": "Colour"}), "must match ^[a-z0-9_]+$"),
+        "own text empty": (lambda t: write_texts(t, "en", dict(en, colour=" ")), "'colour' has no text"),
+        "own text too long": (lambda t: write_texts(t, "en", dict(en, colour="x" * 201)), "over the 200 limit"),
+        "own text with a tab": (lambda t: write_texts(t, "en", dict(en, colour="a\tb")), "holds a control character"),
+        "marker in an own text": (lambda t: write_texts(t, "en", dict(en, colour="@i18n(theme.left)@")), "holds a translation marker"),
+        "own texts not JSON": (lambda t: write_texts(t, "en", "{"), "cannot be read as JSON"),
+        "file name not a language": (lambda t: write_texts(t, "German", en), "one file per language"),
         "no contract version": (lambda t: edit_manifest(t, contract=None), "'contract' must be the version"),
         "contract version as text": (lambda t: edit_manifest(t, contract="1"), "'contract' must be the version"),
         "contract version differs from init.lua": (lambda t: edit_manifest(t, contract=2), "contract in init.lua (1) differs"),

@@ -19,12 +19,13 @@ It reads every theme folder and fails on:
 | Check | Rule |
 | --- | --- |
 | Manifest | `theme.json` present and valid; every required field with the right type and form; `id` equal to the folder name; ids unique ([THEME_JSON.md](THEME_JSON.md)) |
-| Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/` |
+| Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/`, `i18n/` |
 | Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
-| Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`: what a theme needs comes through the suite's theme contract |
+| Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and no name on `suite` the contract does not have: what a theme needs comes through the suite's theme contract |
 | Contract version | `contract` in `theme.json` and in `radio/init.lua` the same whole number; at each tested suite release (job 2) not above the version that release keeps |
 | Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
+| Own texts | `i18n/<language>.json`: valid, no key twice; `en.json` with exactly the `theme.` keys the code uses; no key in another language that English lacks; every key in each language of `languages`; the same `%` sequences in every language |
 | Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
 | Page | `README.md` present and showing the three phase screenshots |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
@@ -50,7 +51,7 @@ The job is `python3 tools/suite_checks.py --suite edgetx --base origin/master`.
 out **at that tag**:
 
 - at **every** listed release, the translation keys and the languages:
-  `lint_themes.py --suite-root <checkout>` looks every marker key up in the English table with the
+  `lint_themes.py --suite-root <checkout>` looks every marker key of the suite's up in the English table with the
   suite's own resolver code and fails on every key that is not there, and on every language in
   `languages` whose table lacks a key (the suite falls back to English for it);
 - at the **newest** listed release, the theme rules and the instruction cost below.

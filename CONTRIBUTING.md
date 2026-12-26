@@ -35,7 +35,9 @@ themes/<id>/
 - `README.md` presents the theme, and every theme has the same page: the three phase screenshots, which
   readings each screen shows, the settings, what a pilot should know, the changes. Take the headings
   of the template.
-- Nothing outside `theme.json`, `README.md`, `radio/` and `screenshots/` goes in the theme
+- `i18n/` holds the theme's own texts, one file per language (see *Text a pilot reads*). It is not
+  copied to the radio.
+- Nothing outside `theme.json`, `README.md`, `radio/`, `i18n/` and `screenshots/` goes in the theme
   folder.
 - One theme per pull request. A theme's pull request touches only its own theme folder.
 
@@ -79,7 +81,7 @@ settings page with one option. To make it yours:
 ## Text a pilot reads
 
 Every title, label and other text on screen is a **translation marker** that names a text in the
-suite's language tables (the table in the README says where they are). The updater replaces every
+suite's language tables (the table in the README says where they are) or in the theme's own. The updater replaces every
 marker with the text in the pilot's language while it installs the theme, so the theme reads in
 the same language as the suite around it. Numbers and units (`"V"`, `"%"`) are not text in this
 sense. A settings page (`configure.lua`) names its labels the same way.
@@ -89,24 +91,41 @@ sense. A settings page (`configure.lua`) names its labels the same way.
   `title = "@i18n(widgets.dashboard.fields.current_title)@"`. A marker may stand inside a longer
   string. No other form is accepted. Capitals are made when the marker is replaced, which handles
   every language; Lua's `string.upper` on the radio does not (it leaves letters with accents or umlauts small).
-- **Every key must exist in the suite's English table at every release listed in
-  `suite.tested`.** CI checks this against each of them (see [CI.md](CI.md)). A theme cannot add
-  keys of its own: it uses the texts the suite already has. A text the suite has no key for needs
-  a pull request to the suite first.
+- **Take the suite's texts where it has them.** A key such as `widgets.dashboard.voltage` names a
+  text in the suite's tables. It must exist in the suite's English table at every release listed in
+  `suite.tested`; CI checks this against each of them (see [CI.md](CI.md)).
+- **Bring your own texts for the rest**, in `i18n/<language>.json` beside `radio/`, one file per
+  language. The code names them with `theme.` in front: `"@i18n(theme.battery_tile)@"` is
+  `battery_tile` in these files. A text never stands in the code itself, so a language can be added
+  later by adding a file.
+
+  ```json
+  {
+    "battery_tile": "Battery tile"
+  }
+  ```
+
+  - `en.json` is required as soon as the theme has a text of its own, and holds every key the code
+    uses and no other. Any other language is up to you.
+  - A key is lower case letters, digits and `_`, at most 48 characters. A text is at most 200
+    characters; `\n` is a line break.
+  - Where a text goes through `string.format`, every language keeps its `%d` or `%.1f`, in the same
+    order. CI compares them.
 - **`languages` in `theme.json` lists the languages the theme is fully translated in**, always
-  including `en`. CI checks that every key has a real translation in each of them, at every
-  listed release. In any other language the updater installs the theme in English and says so.
+  including `en`, so that a pilot and the updater know what there is. CI checks that every text, the
+  suite's and your own, is there in each of them. A text that is missing in the pilot's language is
+  shown in English.
 - **A hand install shows the markers as they are**, because nothing replaces them on the way to the radio (see
   the README).
-- **To test a theme and take its screenshots**, replace the markers the way the suite's own build
-  does: in a checkout of the suite at a tested release tag, run its resolver on a **copy** of
-  `radio/` (it rewrites the files in place), with the English table:
+- **To test a theme and take its screenshots**, let this repository's tool make a copy of `radio/`
+  with the texts put in. It needs a checkout of the suite at a tested release tag:
 
   ```
-  python3 .vscode/scripts/resolve_i18n_tags.py --json src/rfsuite/i18n/en.lua --root <copy of radio/>
+  python3 tools/fill_texts.py themes/<id> --suite-root <suite checkout> --out <new folder>
   ```
 
-  It names every key it cannot find. Install that copy on the radio or in the simulator.
+  `--language de` gives another language. It names every key it cannot find. Install that copy on
+  the radio or in the simulator.
 
 ## Instruction budget
 
