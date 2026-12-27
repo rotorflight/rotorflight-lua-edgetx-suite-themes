@@ -136,7 +136,8 @@ sense. A settings page (`configure.lua`) names its labels the same way.
 - **`languages` in `theme.json` lists the languages the theme is fully translated in**, always
   including `en`, so that a pilot and the updater know what there is. CI checks that every text, the
   suite's and your own, is there in each of them. A text that is missing in the pilot's language is
-  shown in English.
+  shown in English. A language the suite does not have can only be listed by a theme that takes no
+  text from the suite, and the updater offers a theme in the suite's languages.
 - **A hand install shows the markers as they are**, because nothing replaces them on the way to the radio (see
   the README).
 - **To test a theme and take its screenshots**, let this repository's tool make a copy of `radio/`

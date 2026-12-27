@@ -62,7 +62,8 @@ out **at that tag**:
   `languages` whose table lacks a key (the suite falls back to English for it). It also fails on a
   field `state.<name>` the suite's page on the theme contract does not describe at that release;
 - at the **newest** listed release, the theme as it is installed: its texts are put in with
-  `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. The theme
+  `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. A language that fails
+  there is red and does not stop the others; without an English copy that compiles, what follows is not run. The theme
   rules and the instruction cost below run on the English copy.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new

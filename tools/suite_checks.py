@@ -190,10 +190,8 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
                            f"{(r.stdout + r.stderr).strip()[-300:]}")
             if tag != newest:
                 continue
-            if reds:
-                print(f"{tid}: suite {tag}: the rules are red, so the theme is not prepared and not run")
-                continue
             if suite == "edgetx" and not prepared(tid, folder, checkout, tag, manifest, tmp, red):
+                print(f"{tid}: suite {tag}: there is no English copy that compiles, so the theme is not run")
                 continue
             if suite != "edgetx":
                 shutil.copytree(os.path.join(folder, "radio"), radio, symlinks=False)
@@ -223,16 +221,22 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
 
 def prepared(tid, folder, checkout, tag, manifest, tmp, red):
     """Puts the texts in for every declared language, in tmp/<language>/<id>, and has each file
-    compiled. False when one of them failed; the theme is not run then."""
+    compiled. Whether the English copy is there, which the checks behind run on; another language that
+    fails is red and stops nothing."""
     languages = manifest.get("languages")
-    before = len(red)
-    for lang in languages if isinstance(languages, list) and "en" in languages else ["en"]:
+    english = True
+    # What is no language code is red in the rules above, and makes no folder here.
+    others = [x for x in languages if isinstance(x, str) and lint_themes.LANGUAGE_RE.match(x)] \
+        if isinstance(languages, list) else []
+    for lang in dict.fromkeys(["en"] + others):
+        before = len(red)
         print(f"{tid}: suite {tag}: the theme as it is installed in {lang!r}")
-        out = os.path.join(tmp, str(lang), tid)
+        out = os.path.join(tmp, lang, tid)
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        why = fill_texts.prepare(folder, checkout, str(lang), out)
+        why = fill_texts.prepare(folder, checkout, lang, out)
         if why:
             red.append(f"{tid}: the texts cannot be put in for {lang!r} (suite {tag}): {why}")
+            english = english and lang != "en"
             continue
         for base, _, files in os.walk(out):
             for name in sorted(files):
@@ -240,7 +244,9 @@ def prepared(tid, folder, checkout, tag, manifest, tmp, red):
                     r = subprocess.run(["luac5.3", "-p", os.path.join(base, name)], capture_output=True, text=True)
                     if r.returncode != 0:
                         red.append(f"{tid}: {name} does not compile with its texts in {lang!r}: {r.stderr.strip()}")
-    return len(red) == before
+        if lang == "en" and len(red) != before:
+            english = False
+    return english
 
 
 def measure_once(tid, radio, checkout, tag, res, red):

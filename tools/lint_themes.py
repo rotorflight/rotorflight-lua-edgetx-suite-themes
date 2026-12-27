@@ -143,7 +143,7 @@ SUITE_FIELDS = {"contract", "path", "dir", "load"}
 SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
 # `suite` keeps its name and is not handed on, so that every use of it can be seen.
 SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
-SUITE_WHOLE_RE = re.compile(r"(?<![\w.:])suite\b(?!\s*\.\s*\w)")
+SUITE_WHOLE_RE = re.compile(r"(?<![\w:])(?<!(?<!\.)\.)suite\b(?!\s*\.\s*\w)")
 LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
 # Fields whose string the suite shows to the pilot as it is.
 TEXT_FIELD_RE = re.compile(r"(?<!\w)(title|subtitle|label|text)\s*=[\s(]*$")
@@ -208,6 +208,8 @@ def global_problems(listing, takes_suite=False):
             out.append((line, "takes what the suite hands the file by another way than `local suite = ...`"))
         if op in ("GETUPVAL", "SETUPVAL") and note == "_ENV":
             out.append((line, "takes the table of globals itself (`_ENV`)"))
+        elif op == "SETUPVAL" and note == "suite":
+            out.append((line, "sets `suite` to something else"))
         elif op == "SETTABUP" and note.split(" ")[0] == "_ENV":
             m = re.match(r'_ENV "(\w+)"', note) if args[1] < 0 else None
             out.append((line, f"sets the global `{m.group(1) if m else loaded(i, args[1]) or loaded(i - 1, args[1]) or '?'}`; "
@@ -254,6 +256,26 @@ def taken_by_register(code, at, register, held):
             else args[2:] if op == "GETTABUP" else args[1:]
         if len(args) < 2 or args[0] <= register or register in others:
             return False
+    return False
+
+
+def suite_handed_on(bare):
+    """Whether `suite` stands anywhere but in its `local suite = ...`, as `suite.<name>`, or as the key
+    of an entry in a table constructor (`{ suite = "x" }`), which is no use of the variable. `bare` is
+    Lua source without comments and with its strings blanked."""
+    bare = SUITE_TAKEN_RE.sub("", bare)
+    for m in SUITE_WHOLE_RE.finditer(bare):
+        before = bare[:m.start()].rstrip()
+        if re.match(r"\s*=(?!=)", bare[m.end():]) and before[-1:] in ("{", ",", ";"):
+            open_brackets = []
+            for c in before:
+                if c in "({[":
+                    open_brackets.append(c)
+                elif c in ")}]" and open_brackets:
+                    open_brackets.pop()
+            if open_brackets[-1:] == ["{"]:
+                continue
+        return True
     return False
 
 
@@ -782,7 +804,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                             bad(f"{rel}: {msg}")
                         for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS):
                             bad(f"{rel}: the theme contract has no `suite.{used}`")
-                        if SUITE_WHOLE_RE.search(SUITE_TAKEN_RE.sub("", bare)):
+                        if suite_handed_on(bare):
                             bad(f"{rel} hands `suite` on or renames it; write `suite.<name>` where it is needed")
                         for used in sorted(set(LATER_RE.findall(bare))):
                             bad(f"{rel}: the theme contract has no `ctx.{used}`")
@@ -987,6 +1009,7 @@ def make_fixture(root, tid="sample"):
                     "local units = {}\nunits.label = \"V\"\nunits.text = \"km/h\"\nunits.title = \"mW\"\nlocal D = suite.load \"colours.lua\"\nlocal key = \"max\"\nlocal biggest = math[key]\n"
                     "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
                     "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
+                    "local info = { suite = \"Rotorflight\", { 1, suite = 2 }; suite = 3 }\ninfo.suite = info[\"suite\"]\n"
                     "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
                     "return { layout = {}, boxes = {} }\n")
@@ -1220,6 +1243,14 @@ def self_test():
         "what the suite hands over under another name": ("local s = ...", "by another way than `local suite = ...`"),
         "what the suite hands over in a table": ("local s = { ... }", "by another way than `local suite = ...`"),
         "suite under another name": ("local s = suite", "hands `suite` on"),
+        "suite as a value in a table": ("local t = { x = suite }", "hands `suite` on"),
+        "suite as a value under its own name": ("local t = { suite = suite }", "hands `suite` on"),
+        "suite behind two dots": ('local t = "" ..suite', "hands `suite` on"),
+        "suite in a list": ("local t = { 1, suite }", "hands `suite` on"),
+        "suite set to something else": ("suite = nil", "hands `suite` on"),
+        "suite set beside another name": ("local a\na, suite = 1, 2", "hands `suite` on"),
+        "suite set in a function in a table": (
+            "local suite = ...\nlocal t = { function() local a; a, suite = 1, 2 end }", "sets `suite` to something else"),
         "suite handed to a function": ("local function f(x) end\nf(suite)", "hands `suite` on"),
         "a metatable": ('getmetatable("").__index = nil', "uses `getmetatable`"),
         "a table handed on in a call with a name": ('local key = "x"\nlocal function f() return type(math, key) end', "uses `math` whole"),
