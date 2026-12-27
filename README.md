@@ -26,6 +26,9 @@ into the old folder.
 `suite` argument its files are run with, is in no published release of the suite. A theme can only
 be tested with a published release, so the first themes come after the first release that has it.
 
+**Themes here are not continuously tested by the Rotorflight team, unless they are marked as
+maintained by Rotorflight** (`maintained.json`).
+
 ## Installing a theme
 
 ### With the updater
@@ -48,13 +51,13 @@ theme's texts into your language. Until then a theme is installed by hand, in En
 5. On the radio, choose the theme in the suite's dashboard theme selector.
 
 **Every text in a theme is a translation marker** such as `"@i18n(<key>)@"`, which names a text
-in the suite's language tables. The suite does not replace the markers of a user theme on the
+in the suite's language tables or, with `theme.` in front of the key, in the theme's `i18n/` folder. The suite does not replace the markers of a user theme on the
 radio; the updater's theme step will do it. Copied by hand as it is, a theme shows the markers as they are, for example
 `@i18n(widgets.dashboard.fields.current_title)@` where a title should be. So before copying,
-replace them on a copy of `radio/` with the suite's own resolver and its English table, as
+let `tools/fill_texts.py` make a copy of `radio/` with the texts put in, as
 [CONTRIBUTING.md](CONTRIBUTING.md) describes for testing. That gives the theme in English.
 
-Do not copy `screenshots/` or `theme.json` to the radio. They are for this repository and the
+Do not copy `screenshots/`, `i18n/` or `theme.json` to the radio. They are for this repository and the
 updater, and the radio does not need them.
 
 If a theme cannot be loaded, the dashboard shows the suite's *Default* theme in its place. After
@@ -71,8 +74,9 @@ not support third-party themes. Please do not open issues about a theme from thi
 the suite's tracker. If you think the suite itself is at fault, first check whether the problem
 also happens with the shipped *Default* theme.
 
-A theme is only tested with the suite releases it lists. On any other release it may work, look
-wrong or not load at all.
+A theme names the version of the suite's theme contract it needs, and the suite releases it was tested
+with. A suite that keeps an older version of the contract cannot run it. On a release it was not tested
+with it may work, but nobody has tried it.
 
 ## Contributing
 

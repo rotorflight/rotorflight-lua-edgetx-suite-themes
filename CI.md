@@ -19,21 +19,29 @@ It reads every theme folder and fails on:
 | Check | Rule |
 | --- | --- |
 | Manifest | `theme.json` present and valid; every required field with the right type and form; `id` equal to the folder name; ids unique ([THEME_JSON.md](THEME_JSON.md)) |
-| Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/` |
+| Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/`, `i18n/` |
 | Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
-| Contract | EdgeTX: no use of the suite's own table `rfsuite` (except `rfsuite.batteryPick`), of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`: what a theme needs comes through the suite's theme contract |
-| Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string |
-| Text | no plain text in a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); text a theme draws by other routes is the review's to check |
-| Page | `README.md` present and showing the three phase screenshots |
+| Contract | every name a file takes from the radio's Lua is on the list in [CONTRIBUTING.md](CONTRIBUTING.md#what-the-theme-must-do), read from the compiler's listing (`luac5.3 -l -l -p`), not from the text of the source; no global is set; `suite` keeps its name, is used only by names the contract has, and `suite.load` names a file in `radio/` as a plain string |
+| Contract version | `contract` in `theme.json` and in `radio/init.lua` the same whole number; at each tested suite release (job 2) not above the version that release keeps |
+| Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string; not in a comment, not right after a backslash, `\z` or an escape of one or two digits; two in a row have an `@` each (`...)@@i18n(...`) |
+| Own texts | `i18n/<language>.json`: valid, no key twice; `en.json` with exactly the `theme.` keys the code uses; no key in another language that English lacks; every key in each language of `languages`; the same `%` sequences in every language |
+| Text | no plain string written straight into a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); a unit such as `V` or `mAh` is no text; text a theme draws by other routes is the review's to check |
+| Page | `README.md` present, showing the three phase screenshots, with the line *Not continuously tested by the Rotorflight team.*, or *Maintained by Rotorflight.* for a theme in `maintained.json` |
+| Marked themes | `maintained.json` is a sorted list of ids, none twice, each with a folder under `themes/`; a pull request that changes it changes nothing else of a theme but its `README.md` |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
+| Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, no file or folder called `installed.json` or `.DS_Store`, beginning with `._` or ending with `.crswap`: the updater leaves such a theme out |
 | Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
-| Version | when `radio/` changed against the base branch, `version` went up |
+| Version | when `radio/` or `i18n/` changed against the base branch, `version` went up |
+
+**What the list cannot show.** The check sees what a theme takes from the radio, not what it reads
+from the tables the suite hands it. Of these only `state.<name>` is compared with the suite's page on
+the contract, at each tested release (job 2). A field of `ctx`, a field inside another one
+(`state.flight.<name>`), `state["<name>"]`, or `state` under another name passes; the review looks for it.
 
 `init.lua` is read as text, never run: some themes load suite modules from it, so it cannot run
 outside the suite. The job also runs `--self-test`, which builds a valid theme and one broken copy
-per rule (all but the Lua syntax and the raised version, which need a compiler and a base branch), and
-fails unless the valid one passes and every broken one is refused with its own
+per rule (all but the Lua syntax itself), and fails unless the valid one passes and every broken one is refused with its own
 message. Without `luac5.3` the check fails rather than skipping the syntax check.
 
 ## Job 2: the suite's own checks (`suite-checks`)
@@ -49,10 +57,14 @@ The job is `python3 tools/suite_checks.py --suite edgetx --base origin/master`.
 out **at that tag**:
 
 - at **every** listed release, the translation keys and the languages:
-  `lint_themes.py --suite-root <checkout>` looks every marker key up in the English table with the
+  `lint_themes.py --suite-root <checkout>` looks every marker key of the suite's up in the English table with the
   suite's own resolver code and fails on every key that is not there, and on every language in
-  `languages` whose table lacks a key (the suite falls back to English for it);
-- at the **newest** listed release, the theme rules and the instruction cost below.
+  `languages` whose table lacks a key (the suite falls back to English for it). It also fails on a
+  field `state.<name>` the suite's page on the theme contract does not describe at that release;
+- at the **newest** listed release, the theme as it is installed: its texts are put in with
+  `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. A language that fails
+  there is red and does not stop the others; without an English copy that compiles, what follows is not run. The theme
+  rules and the instruction cost below run on the English copy.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new
 suite release turns nothing red by itself: a theme is checked against a new version only when a
@@ -99,10 +111,9 @@ contributor who sets out to deceive the check, which the review is for.
 ## A change to the checks
 
 A pull request that changes `tools/` or `.github/` runs the second job over every theme in the
-repository. While the repository has no theme yet, the job builds a fixture from a theme in the
-suite at the newest release tag (with a manifest and blank screenshots): the example written for the
-theme contract, `bin/themes/fixtures/srb-rc`, or the shipped `rfstatus` where the release has none,
-which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
+repository. While the repository has no theme yet, the job builds a fixture (with blank screenshots):
+`template/my-theme`, where the newest suite release has the theme contract, or the suite's shipped
+`rfstatus` theme where it has none, which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
 lives only in the CI run; it is never a theme of this repository and never offered to a pilot.
 
 ## After a suite release

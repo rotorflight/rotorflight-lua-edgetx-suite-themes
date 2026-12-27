@@ -20,7 +20,8 @@ not, for three reasons:
   every radio's memory for nothing.
 - **GitHub shows JSON as it is.** A reviewer and a pilot can read it in the browser.
 
-The one value both files carry is the theme's display name. The CI check compares the two.
+Two values stand in both files, the theme's display name and `contract`, because the radio needs
+them too. The CI check compares them.
 
 ## Example
 
@@ -32,6 +33,7 @@ The one value both files carry is the theme's display name. The CI check compare
   "description": "High-contrast dark theme with a large headspeed arc.",
   "version": "1.2.0",
   "maintainers": ["octocat"],
+  "contract": 1,
   "suite": { "tested": ["snapshot/0.3.0", "snapshot/0.3.1"] },
   "resolutions": ["800x480", "480x320"],
   "languages": ["en", "de"],
@@ -46,24 +48,28 @@ The one value both files carry is the theme's display name. The CI check compare
 | --- | --- | --- | --- |
 | `schema` | yes | integer | `1`. Raised only if this format ever changes incompatibly. |
 | `id` | yes | string | Equal to the folder name under `themes/`. `^[a-z0-9][a-z0-9-]{1,23}$`: lower case letters, digits and `-`, 2 to 24 characters, and not a name Windows reserves (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). It is also the folder name on the radio. See *The id* below. |
-| `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. |
+| `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. No quote and no backslash. |
 | `description` | yes | string | One sentence, at most 120 characters, in English. |
-| `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/`. |
+| `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/` or `i18n/`. |
 | `maintainers` | yes | array of strings | GitHub handles without `@`, at least one. The first is the main contact. |
+| `contract` | yes | integer | The version of the suite's theme contract the theme needs, from 1, and the same `contract` in `radio/init.lua`. The suite's contract page says what each version brought. Take the lowest that has what the theme uses: every suite with that version or a later one can run it. |
 | `suite.tested` | yes | array of strings | Published suite releases this exact theme version was run on, on a radio or in the radio system's simulator, by their full release tag, for example `snapshot/0.3.0`. No branch names. |
 | `resolutions` | yes | array of strings | Screen sizes the theme was built and checked for. Only the sizes the suite supports (see the README's table). |
-| `languages` | yes | array of strings | The languages the theme is fully translated in, as the suite names its language tables (`en`, `de`, `pt-br`). Always includes `en`. CI checks that every key the theme uses has a real translation in each, at every release in `suite.tested`. See [CONTRIBUTING.md](CONTRIBUTING.md#text-a-pilot-reads). |
+| `languages` | yes | array of strings | The languages the theme is fully translated in, as the suite names its language tables (`en`, `de`, `pt-br`). Always includes `en`. CI checks that every text has a translation in each: the suite's at every release in `suite.tested`, the theme's own in `i18n/`. See [CONTRIBUTING.md](CONTRIBUTING.md#text-a-pilot-reads). |
 | `licence` | yes | string | `GPL-3.0-only` (see *Licence* in CONTRIBUTING). |
 | `status` | no | string | `active` (the default) or `unmaintained`. Set by the repository's maintainers, not by the theme's. See *When a theme is retired*. |
 
 What the manifest does **not** carry, on purpose:
 
+- **Who tests the theme.** A theme that the Rotorflight team maintains, and tests with each suite
+  release it lists, stands in `maintained.json` at the top of the repository. Only the team changes
+  that list.
 - **The size.** It is computed from the files whenever it is needed. A size written by hand
   would be wrong after the next change.
 - **The screenshot file list.** The three phase screenshots have fixed names; further ones are
   whatever PNG files `screenshots/` holds.
-- **A minimum suite version.** `suite.tested` says what was tried; anything more would be a
-  guess.
+- **A minimum suite version.** `contract` says what the theme needs and `suite.tested` what was
+  tried; anything more would be a guess.
 
 ## The id
 

@@ -2,6 +2,8 @@
 
 One or two sentences: who the theme is for and what makes it different.
 
+Not continuously tested by the Rotorflight team.
+
 | Before the flight | In flight | After the flight |
 | --- | --- | --- |
 | ![Before the flight](screenshots/preflight.png) | ![In flight](screenshots/inflight.png) | ![After the flight](screenshots/postflight.png) |

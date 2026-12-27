@@ -20,7 +20,9 @@ jobs:
           fetch-depth: 0
       - run: sudo apt-get update && sudo apt-get install -y lua5.3
       - name: Self-test of the theme rules
-        run: python3 tools/lint_themes.py --self-test
+        run: |
+          python3 tools/lint_themes.py --self-test
+          python3 tools/fill_texts.py --self-test
       - name: Theme rules
         env:
           EVENT: ${{ github.event_name }}
