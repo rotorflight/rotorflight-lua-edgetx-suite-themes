@@ -16,7 +16,8 @@ What it checks, per theme folder:
     name containing a backslash, a colon or another character a FAT card or Windows refuses;
   * radio/: Lua source and PNG pictures only (the updater's page serves these files, and a page or a
     script of another kind would run there), at most RADIO_FILES of them, names in printable ASCII of
-    at most 200 characters, none called installed.json (the updater's own record on the card);
+    at most 200 characters, none that the updater leaves out (UPDATER_NAME_RE), as it uses
+    them itself or an operating system makes them on a card;
   * radio/: no string naming the suite's shipped-theme folder (`dashboard/themes/`), init.lua
     present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
     every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
@@ -154,6 +155,7 @@ MAINTAINED_LINE = "Maintained by Rotorflight."
 MAINTAINED = "maintained.json"
 RADIO_LIMIT = 300 * 1024
 RADIO_FILES = 400
+UPDATER_NAME_RE = re.compile(r"^(?:installed\.json|\.ds_store|\._.*|.*\.crswap)$", re.IGNORECASE)
 RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
 # A digit or a backslash the text put in would run into: `\1` followed by a text that starts with 2.
 ESCAPE_BEFORE_RE = re.compile(r"(?<!\\)(?:\\\\)*\\(?:\d{1,2}|z\s*)?$")
@@ -732,8 +734,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 rel = os.path.relpath(os.path.join(base, fn), folder).replace(os.sep, "/")
                 if not RADIO_NAME_RE.match(rel[len("radio/"):]):
                     bad(f"{rel}: names in radio/ are printable ASCII, at most 200 characters with the folder")
-                if fn.lower() == "installed.json":
-                    bad(f"{rel}: this name is the updater's own record on the card")
+                if UPDATER_NAME_RE.match(fn):
+                    bad(f"{rel}: the updater leaves out a theme with such a name (installed.json, .DS_Store, ._*, *.crswap)")
             for fn in files:
                 path = os.path.join(base, fn)
                 if os.path.islink(path):
@@ -1127,7 +1129,10 @@ def self_test():
         "a sound in radio": (lambda t: open(os.path.join(t, "radio", "x.wav"), "w").close(), "file type is not accepted"),
         "too many files": (lambda t: [open(os.path.join(t, "radio", f"f{i}.lua"), "w").close() for i in range(RADIO_FILES)], f"over the {RADIO_FILES} limit"),
         "file name not ASCII": (lambda t: open(os.path.join(t, "radio", "f\u00fcr.lua"), "w").close(), "printable ASCII"),
-        "the updater's record": (lambda t: os.makedirs(os.path.join(t, "radio", "installed.json")), "updater's own record"),
+        "the updater's record": (lambda t: os.makedirs(os.path.join(t, "radio", "installed.json")), "the updater leaves out"),
+        "a file macOS makes on a card": (lambda t: open(os.path.join(t, "radio", "._init.lua"), "w").close(), "the updater leaves out"),
+        "a folder macOS makes on a card": (lambda t: os.makedirs(os.path.join(t, "radio", ".DS_Store")), "the updater leaves out"),
+        "a name a browser writes under": (lambda t: os.makedirs(os.path.join(t, "radio", "img.CRSWAP")), "the updater leaves out"),
         "marker in a comment": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             '-- @i18n(widgets.dashboard.sample)@\n'), "marker in a comment"),
         "marker in a comment behind a \\z string": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
