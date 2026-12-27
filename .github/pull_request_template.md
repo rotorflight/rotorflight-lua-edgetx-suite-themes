@@ -20,7 +20,7 @@
 - [ ] `python3 tools/lint_themes.py --suite edgetx` passes locally.
 - [ ] `screenshots/` has `preflight.png`, `inflight.png` and `postflight.png` at one declared size, taken in English with no marker showing; changed screens have new screenshots.
 - [ ] The theme's `README.md` follows the template: screenshots, what each screen shows, settings, changes.
-- [ ] `version` in `theme.json` is raised (for any change under `radio/`).
+- [ ] `version` in `theme.json` is raised (for any change under `radio/` or `i18n/`).
 - [ ] Code and comments are in English; every text the pilot reads is a `"@i18n(<key>)@"` or `"@i18n(<key>):upper()@"` marker with a key from the suite's tables or the theme's `i18n/`.
 - [ ] `languages` lists only languages the theme is fully translated in.
 - [ ] Everything in the theme is my own work or licensed for redistribution under terms compatible

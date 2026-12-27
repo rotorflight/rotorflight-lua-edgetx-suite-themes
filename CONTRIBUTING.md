@@ -226,7 +226,7 @@ have it.
    request, and the repository maintainer who merges checks that it is there. If the theme's
    maintainer does not answer within 30 days, the repository's maintainers may decide.
 
-Every change under `radio/` raises `version` in `theme.json`. The updater uses it to offer an
+Every change under `radio/` or `i18n/` raises `version` in `theme.json`. The updater uses it to offer an
 update.
 
 A change to the rules, the checks or `tools/` is a pull request of its own, without a theme in

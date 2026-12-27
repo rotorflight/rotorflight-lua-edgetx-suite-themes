@@ -32,7 +32,7 @@ It reads every theme folder and fails on:
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
 | Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, none called `installed.json` (the updater's own record on the card) |
 | Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
-| Version | when `radio/` changed against the base branch, `version` went up |
+| Version | when `radio/` or `i18n/` changed against the base branch, `version` went up |
 
 **What the list cannot show.** The check sees what a theme takes from the radio, not what it reads
 from the tables the suite hands it. Of these only `state.<name>` is compared with the suite's page on
@@ -41,8 +41,7 @@ the contract, at each tested release (job 2). A field of `ctx`, a field inside a
 
 `init.lua` is read as text, never run: some themes load suite modules from it, so it cannot run
 outside the suite. The job also runs `--self-test`, which builds a valid theme and one broken copy
-per rule (all but the Lua syntax and the raised version, which need a compiler and a base branch), and
-fails unless the valid one passes and every broken one is refused with its own
+per rule (all but the Lua syntax itself), and fails unless the valid one passes and every broken one is refused with its own
 message. Without `luac5.3` the check fails rather than skipping the syntax check.
 
 ## Job 2: the suite's own checks (`suite-checks`)
@@ -62,7 +61,9 @@ out **at that tag**:
   suite's own resolver code and fails on every key that is not there, and on every language in
   `languages` whose table lacks a key (the suite falls back to English for it). It also fails on a
   field `state.<name>` the suite's page on the theme contract does not describe at that release;
-- at the **newest** listed release, the theme rules and the instruction cost below.
+- at the **newest** listed release, the theme as it is installed: its texts are put in with
+  `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. The theme
+  rules and the instruction cost below run on the English copy.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new
 suite release turns nothing red by itself: a theme is checked against a new version only when a
@@ -109,10 +110,9 @@ contributor who sets out to deceive the check, which the review is for.
 ## A change to the checks
 
 A pull request that changes `tools/` or `.github/` runs the second job over every theme in the
-repository. While the repository has no theme yet, the job builds a fixture from a theme in the
-suite at the newest release tag (with a manifest and blank screenshots): the example written for the
-theme contract, `bin/themes/fixtures/srb-rc`, or the shipped `rfstatus` where the release has none,
-which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
+repository. While the repository has no theme yet, the job builds a fixture (with blank screenshots):
+`template/my-theme`, where the newest suite release has the theme contract, or the suite's shipped
+`rfstatus` theme where it has none, which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
 lives only in the CI run; it is never a theme of this repository and never offered to a pilot.
 
 ## After a suite release

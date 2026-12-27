@@ -13,7 +13,9 @@ suite's remote. The suite is checked out at that tag:
 
   * at every listed tag: the translation keys and the declared languages (lint_themes.py
     --suite-root);
-  * at the newest listed tag: EdgeTX bin/themes/validate.lua for every declared resolution, and
+  * at the newest listed tag, on copies of the theme with its texts put in, as it is installed
+    (tools/fill_texts.py): the Lua syntax in every declared language, and in English
+    EdgeTX bin/themes/validate.lua for every declared resolution, and
     the instruction cost through bin/accounting/measure.lua (tools/measure_theme.lua) at every
     declared resolution, red above the limit and red when the theme's preflight module did not
     load. A tool the tagged suite does not have yet is not run, and that is printed.
@@ -41,6 +43,10 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import fill_texts  # noqa: E402
+import lint_themes  # noqa: E402
+
 REPO_ROOT = os.path.dirname(HERE)
 SUITES = {
     "edgetx": {"url": "https://github.com/rotorflight/rotorflight-lua-edgetx-suite.git", "limit": 16200,
@@ -61,9 +67,9 @@ MEASURE_ZONE = {"800x480": None, "480x320": "480x320", "480x272": "480x272",
 TOOLING = ("tools/", ".github/")
 # The suite theme a tooling change is checked with while the repository has no theme of its own.
 FIXTURE_SOURCE = "rfstatus"
-# A release that has the theme contract ships a theme written for it as a test file; that one is taken
-# where it is there, since it is what a theme here has to look like.
-CONTRACT_FIXTURE = "bin/themes/fixtures/srb-rc"
+# At a release that has the theme contract it is the template of this repository, since that is what a
+# theme here has to look like.
+CONTRACT_FIXTURE = os.path.join("template", "my-theme")
 UNDER_TEST = "under-test"
 # The header measure.lua prints above its report table; theme code runs before it.
 REPORT_HEADER_RE = re.compile(r"^\s+row\s+measured\s+target\s+margin\s*$", re.M)
@@ -154,8 +160,10 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
         tested = [against]
     resolved = []
     for tag in tested:
-        if tag in tags:
+        if tag in tags and tag not in resolved:
             resolved.append(tag)
+        elif tag in tags:
+            print(f"{tid}: {tag} is listed twice; job 1 names it")
         else:
             red.append(f"{tid}: suite.tested names {tag}, which is not a release tag of the suite")
     if not resolved:
@@ -168,8 +176,7 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
     with tempfile.TemporaryDirectory() as tmp:
         # The suite's tools take a theme folder's name as its id, so the theme is given to them
         # under its id rather than as `radio/`.
-        radio = os.path.join(tmp, tid)
-        shutil.copytree(os.path.join(folder, "radio"), radio, symlinks=False)
+        radio = os.path.join(tmp, "en", tid)
         for tag in resolved:
             git("checkout", "-q", "--force", f"refs/tags/{tag}", cwd=checkout)
             print(f"{tid}: suite {tag}: translation keys and languages")
@@ -183,6 +190,13 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
                            f"{(r.stdout + r.stderr).strip()[-300:]}")
             if tag != newest:
                 continue
+            if reds:
+                print(f"{tid}: suite {tag}: the rules are red, so the theme is not prepared and not run")
+                continue
+            if suite == "edgetx" and not prepared(tid, folder, checkout, tag, manifest, tmp, red):
+                continue
+            if suite != "edgetx":
+                shutil.copytree(os.path.join(folder, "radio"), radio, symlinks=False)
             if cfg["validate"]:
                 if os.path.isfile(os.path.join(checkout, cfg["validate"])):
                     for res in resolutions:
@@ -205,6 +219,28 @@ def check_theme(tid, suite, checkout, tags, red, measure=True, folder=None, agai
                 continue
             for res in resolutions:
                 measure_once(tid, radio, checkout, tag, res, red)
+
+
+def prepared(tid, folder, checkout, tag, manifest, tmp, red):
+    """Puts the texts in for every declared language, in tmp/<language>/<id>, and has each file
+    compiled. False when one of them failed; the theme is not run then."""
+    languages = manifest.get("languages")
+    before = len(red)
+    for lang in languages if isinstance(languages, list) and "en" in languages else ["en"]:
+        print(f"{tid}: suite {tag}: the theme as it is installed in {lang!r}")
+        out = os.path.join(tmp, str(lang), tid)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        why = fill_texts.prepare(folder, checkout, str(lang), out)
+        if why:
+            red.append(f"{tid}: the texts cannot be put in for {lang!r} (suite {tag}): {why}")
+            continue
+        for base, _, files in os.walk(out):
+            for name in sorted(files):
+                if name.lower().endswith(".lua"):
+                    r = subprocess.run(["luac5.3", "-p", os.path.join(base, name)], capture_output=True, text=True)
+                    if r.returncode != 0:
+                        red.append(f"{tid}: {name} does not compile with its texts in {lang!r}: {r.stderr.strip()}")
+    return len(red) == before
 
 
 def measure_once(tid, radio, checkout, tag, res, red):
@@ -250,14 +286,25 @@ def measure_once(tid, radio, checkout, tag, res, red):
 
 
 def make_fixture(checkout, tag, tmp):
-    """(folder, shipped): a theme folder made from the suite's CONTRACT_FIXTURE at `tag`, or from its
-    shipped FIXTURE_SOURCE theme where the release has none, with a manifest and blank screenshots:
-    what a tooling change is checked with when no theme exists here."""
+    """(folder, shipped): a theme folder made from CONTRACT_FIXTURE where the suite at `tag` has the
+    contract the template needs, else from the suite's shipped FIXTURE_SOURCE theme, with a manifest
+    and blank screenshots: what a tooling change is checked with when no theme exists here."""
     git("checkout", "-q", "--force", f"refs/tags/{tag}", cwd=checkout)
-    src = os.path.join(checkout, CONTRACT_FIXTURE)
-    shipped = not os.path.isdir(src)
-    if shipped:
-        src = os.path.join(checkout, SUITES["edgetx"]["shipped"], FIXTURE_SOURCE)
+    src = os.path.join(REPO_ROOT, CONTRACT_FIXTURE)
+    with open(os.path.join(src, "theme.json"), encoding="utf-8") as f:
+        own = json.load(f)
+    shipped = lint_themes.suite_contract(checkout) < own["contract"]
+    if not shipped:
+        print(f"the fixture is {CONTRACT_FIXTURE}, against the suite at {tag}")
+        folder = os.path.join(tmp, own["id"])
+        shutil.copytree(src, folder)
+        own["suite"]["tested"] = [tag]
+        with open(os.path.join(folder, "theme.json"), "w", encoding="utf-8") as f:
+            json.dump(own, f)
+        for phase in ("preflight", "inflight", "postflight"):
+            lint_themes.write_png(os.path.join(folder, "screenshots", phase + ".png"), 800, 480)
+        return folder, shipped
+    src = os.path.join(checkout, SUITES["edgetx"]["shipped"], FIXTURE_SOURCE)
     print(f"the fixture is {os.path.relpath(src, checkout)} at {tag}")
     folder = os.path.join(tmp, "fixture")
     shutil.copytree(src, os.path.join(folder, "radio"))
@@ -273,8 +320,6 @@ def make_fixture(checkout, tag, tmp):
                 "resolutions": ["800x480"], "languages": ["en"], "licence": "GPL-3.0-only"}
     with open(os.path.join(folder, "theme.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f)
-    sys.path.insert(0, HERE)
-    import lint_themes
     for phase in ("preflight", "inflight", "postflight"):
         lint_themes.write_png(os.path.join(folder, "screenshots", phase + ".png"), 800, 480)
     lint_themes.write_page(os.path.join(folder, "README.md"))
@@ -322,7 +367,7 @@ def main():
             newest = max(tags, key=lambda t: version_key(tag_version(t)))
             print("no theme in the repository: checking a fixture made from a theme of the suite")
             folder, shipped = make_fixture(checkout, newest, tmp)
-            folders = [("fixture", folder)]
+            folders = [(os.path.basename(folder), folder)]
         else:
             shipped = False
             folders = [(tid, None) for tid in themes]

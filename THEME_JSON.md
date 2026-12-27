@@ -50,7 +50,7 @@ them too. The CI check compares them.
 | `id` | yes | string | Equal to the folder name under `themes/`. `^[a-z0-9][a-z0-9-]{1,23}$`: lower case letters, digits and `-`, 2 to 24 characters, and not a name Windows reserves (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). It is also the folder name on the radio. See *The id* below. |
 | `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. No quote and no backslash. |
 | `description` | yes | string | One sentence, at most 120 characters, in English. |
-| `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/`. |
+| `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/` or `i18n/`. |
 | `maintainers` | yes | array of strings | GitHub handles without `@`, at least one. The first is the main contact. |
 | `contract` | yes | integer | The version of the suite's theme contract the theme needs, from 1, and the same `contract` in `radio/init.lua`. The suite's contract page says what each version brought. Take the lowest that has what the theme uses: every suite with that version or a later one can run it. |
 | `suite.tested` | yes | array of strings | Published suite releases this exact theme version was run on, on a radio or in the radio system's simulator, by their full release tag, for example `snapshot/0.3.0`. No branch names. |

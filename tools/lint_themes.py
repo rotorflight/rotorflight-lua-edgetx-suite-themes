@@ -56,7 +56,7 @@ What it checks, per theme folder:
     with its folder; with --base: not changed together with anything of a theme but its page;
   * screenshots: screenshots/preflight.png, inflight.png and postflight.png present, of one size; every PNG in
     screenshots/ exactly the pixel size of one declared resolution and within the size limit;
-  * with --base: when a committed file under radio/ differs from the base, `version` went up.
+  * with --base: when a committed file under radio/ or i18n/ differs from the base, `version` went up.
     Compared as base...HEAD (the branch's own change); uncommitted files are not seen.
 
 init.lua is read as text with comments removed and simple patterns, never executed: some themes
@@ -228,8 +228,8 @@ def global_problems(listing, takes_suite=False):
                 if nop == "GETTABLE" and nargs[1] == args[0] and not kept:
                     k = re.match(r'"(.*)"$', nnote)
                     member = k.group(1) if k else loaded(at, nargs[2])
-                    if member is None and ALLOWED[name] is True:
-                        continue  # one function of it, by a name made at run time
+                if member is None and ALLOWED[name] is True and taken_by_register(code, i, args[0], held):
+                    continue  # one function of it, by a name made at run time
                 if member is None:
                     out.append((line, f"uses `{name}` whole; write `{name}.<name>` where it is needed"))
                 elif ALLOWED[name] is not True and member not in ALLOWED[name]:
@@ -237,11 +237,32 @@ def global_problems(listing, takes_suite=False):
     return out
 
 
+def taken_by_register(code, at, register, held):
+    """Whether the table that instruction `at` loads into `register` is next used to take one member
+    out of it, by a name in another register. What stands between may only work out that name, in
+    registers above."""
+    for j in range(at + 1, len(code)):
+        _, op, args, _ = code[j]
+        if register < held.get(j, 0):
+            return False  # a local variable holds the table
+        if op == "GETTABLE" and args[1] == register and args[2] != register:
+            return True
+        # The other operands of these are counts, constants or upvalues, no registers.
+        others = [] if op in ("LOADK", "LOADNIL", "LOADBOOL", "GETUPVAL", "NEWTABLE", "SETLIST", "CLOSURE", "CALL") \
+            else args[2:] if op == "GETTABUP" else args[1:]
+        if len(args) < 2 or args[0] <= register or register in others:
+            return False
+    return False
+
+
 def load_problems(code, radio):
     """Red lines for `suite.load`: the file is a plain string, so that the check and a reader see
     which one it is, and it is one of the theme's own."""
     out = []
+    spans = string_spans(code)
     for m in LOAD_RE.finditer(code):
+        if any(a < m.start() < b for a, b, _ in spans):
+            continue  # the words in a text
         name = (m.group(1) or m.group(2) or "")[1:-1]
         if not name:
             out.append("`suite.load` takes the name of the file as a plain string")
@@ -656,6 +677,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     if not (isinstance(tested, list) and tested and all(isinstance(v, str) and SUITE_TAG_RE.match(v) for v in tested)):
         bad("'suite.tested' must list at least one suite release tag, written in full, such as "
             "snapshot/0.3.0 or release/2.3.0-RC2")
+    elif len(set(tested)) != len(tested):
+        bad("'suite.tested' lists a release twice")
     res = []
     for r in get("resolutions", list) or []:
         if isinstance(r, str) and r in cfg["resolutions"]:
@@ -732,8 +755,13 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     elif largest and (dims[0] > largest[0] or dims[1] > largest[1]):
                         bad(f"{rel} is {dims[0]}x{dims[1]}, larger than the largest declared screen")
                 if low.endswith(".lua") and first != b"\x1b":
-                    with open(path, encoding="utf-8", errors="replace") as f:
-                        source = f.read()
+                    with open(path, "rb") as f:
+                        raw = f.read()
+                    source = raw.decode("utf-8", errors="replace")
+                    if source.encode("utf-8") != raw:
+                        bad(f"{rel} is not written in UTF-8")
+                    # Lua ends a line at a lone carriage return as well.
+                    source = source.replace("\r\n", "\n").replace("\r", "\n")
                     code = strip_lua_comments(source)
                     if source.lower().count(MARKER_START) != code.lower().count(MARKER_START):
                         bad(f"{rel}: translation marker in a comment; a text put in there can end the comment")
@@ -825,9 +853,10 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 bad(f"{rel} is {os.path.getsize(p)} bytes, over the {SHOT_LIMIT} limit")
 
     if base_ref:
-        rel_radio = os.path.relpath(radio, repo_root).replace(os.sep, "/")
+        # The theme's own texts are installed with radio/, so both raise the version.
+        rel_radio = [os.path.relpath(os.path.join(folder, x), repo_root).replace(os.sep, "/") for x in ("radio", "i18n")]
         rel_m = os.path.relpath(manifest_path, repo_root).replace(os.sep, "/")
-        diff = subprocess.run(["git", "-C", repo_root, "diff", "--quiet", f"{base_ref}...HEAD", "--", rel_radio],
+        diff = subprocess.run(["git", "-C", repo_root, "diff", "--quiet", f"{base_ref}...HEAD", "--", *rel_radio],
                               capture_output=True, text=True)
         if diff.returncode not in (0, 1):
             bad(f"version rule could not run: git diff against {base_ref} failed: {diff.stderr.strip()}")
@@ -847,7 +876,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 if key(old_v) is None:
                     bad(f"version rule could not run: no readable version in {base_ref}:{rel_m}")
                 elif key(version) is not None and key(version) <= key(old_v):
-                    bad(f"radio/ changed but 'version' did not go up (was {old_v})")
+                    bad(f"radio/ or i18n/ changed but 'version' did not go up (was {old_v})")
             # A theme that is new against the base has no earlier version to compare with.
     return tid
 
@@ -954,6 +983,8 @@ def make_fixture(root, tid="sample"):
                     "local dark, w = lcd.RGB(1, 2, 3), lcd.sizeText(\"x\", SMLSIZE)\n"
                     "local floor, now = math.floor, getTime and getTime() or 0\n"
                     "local units = {}\nunits.label = \"V\"\nunits.text = \"km/h\"\nunits.title = \"mW\"\nlocal D = suite.load \"colours.lua\"\nlocal key = \"max\"\nlocal biggest = math[key]\n"
+                    "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
+                    "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
                     "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
                     "return { layout = {}, boxes = {} }\n")
@@ -1066,6 +1097,10 @@ def self_test():
         "no contract version": (lambda t: edit_manifest(t, contract=None), "'contract' must be the version"),
         "contract version as text": (lambda t: edit_manifest(t, contract="1"), "'contract' must be the version"),
         "contract version differs from init.lua": (lambda t: edit_manifest(t, contract=2), "contract in init.lua (1) differs"),
+        "a release twice": (lambda t: edit_manifest(t, suite={"tested": ["snapshot/0.3.0", "snapshot/0.3.0"]}), "lists a release twice"),
+        "a line behind a lone carriage return": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "ab").write(
+            b'-- comment\rlocal c = "dashboard/themes/x"\n'), "shipped-theme folder"),
+        "a file not in UTF-8": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "ab").write(b"-- \xfc\n"), "is not written in UTF-8"),
         "tested version without tag prefix": (lambda t: edit_manifest(t, suite={"tested": ["0.3.0"]}), "suite.tested"),
         "no languages": (lambda t: edit_manifest(t, languages=None), "has no 'languages'"),
         "languages without en": (lambda t: edit_manifest(t, languages=["de"]), "must include 'en'"),
@@ -1182,6 +1217,9 @@ def self_test():
         "suite under another name": ("local s = suite", "hands `suite` on"),
         "suite handed to a function": ("local function f(x) end\nf(suite)", "hands `suite` on"),
         "a metatable": ('getmetatable("").__index = nil', "uses `getmetatable`"),
+        "a table handed on in a call with a name": ('local key = "x"\nlocal function f() return type(math, key) end', "uses `math` whole"),
+        "a table of the radio indexed by itself": ("local x = math[math]", "uses `math` whole"),
+        "a table with few names by a name made at run time": ('local key = "setColor"\nlcd[key](1, 2)', "uses `lcd` whole"),
         "a table handed on as self": ("table:insert(1)", "uses `table` whole"),
         "a table of the radio behind a very long list": (
             "local t = { " + "1," * 25551 + " }\nlocal l = lcd\nlocal c = l.RGB", "uses `lcd` whole"),
@@ -1354,6 +1392,21 @@ def self_test():
                 failures += 1
             with open(api, "w") as f:
                 f.write("local CONTRACT = 1\n")
+        # A change of a text alone raises the version, as one under radio/ does.
+        for label, change, wanted in (("text", lambda t: write_texts(t, "fr", {"colour": "Teinte"}), True),
+                                      ("screenshot", lambda t: write_png(os.path.join(t, "screenshots", "more.png"), 800, 480), False)):
+            root = os.path.join(tmp, "version_" + label)
+            t = make_fixture(root)
+            for step in (("init", "-q"), ("add", "-A"), ("commit", "-q", "-m", "base"), ("branch", "base")):
+                git(*step)
+            change(t)
+            git("add", "-A")
+            git("commit", "-q", "-m", label)
+            found = any("'version' did not go up" in p for p in run([t], "edgetx", "base", root, no_luac=True, quiet=True))
+            key_cases += 1
+            if found != wanted:
+                print(f"FAIL version rule, {label}: red is {found}, wanted {wanted}")
+                failures += 1
         root = os.path.join(tmp, "keys_green")
         t = make_fixture(root)
         found = run([t], "edgetx", None, root, no_luac=True, quiet=True, suite_root=suite)
