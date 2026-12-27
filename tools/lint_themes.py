@@ -251,6 +251,11 @@ def taken_by_register(code, at, register, held):
             return False  # a local variable holds the table
         if op == "GETTABLE" and args[1] == register and args[2] != register:
             return True
+        # A name chosen by a condition (`up and "ceil" or "floor"`): these compare and jump, and what
+        # they read may be any register but this one.
+        if op == "JMP" or op == "TEST" and args[0] != register or \
+                op in ("EQ", "LT", "LE") and register not in args[1:]:
+            continue
         # The other operands of these are counts, constants or upvalues, no registers.
         others = [] if op in ("LOADK", "LOADNIL", "LOADBOOL", "GETUPVAL", "NEWTABLE", "SETLIST", "CLOSURE", "CALL") \
             else args[2:] if op == "GETTABUP" else args[1:]
@@ -595,7 +600,7 @@ def init_facts(text):
             return None
         return m.group(1) if m.group(1) is not None else m.group(2)
     number = re.search(r"(?<![\w.])contract\s*=\s*(\d+)\s*[,;}\n]", code)
-    return {"name": field("name"), "contract": int(number.group(1)) if number else None}
+    return {"name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
 
 
 # Where a suite release says which version of the theme contract it keeps.
@@ -1007,6 +1012,7 @@ def make_fixture(root, tid="sample"):
                     "local dark, w = lcd.RGB(1, 2, 3), lcd.sizeText(\"x\", SMLSIZE)\n"
                     "local floor, now = math.floor, getTime and getTime() or 0\n"
                     "local units = {}\nunits.label = \"V\"\nunits.text = \"km/h\"\nunits.title = \"mW\"\nlocal D = suite.load \"colours.lua\"\nlocal key = \"max\"\nlocal biggest = math[key]\n"
+                    "local function pick(up, v) return math[up and \"ceil\" or \"floor\"](v), math[v > 1 and \"ceil\" or key](v) end\n"
                     "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
                     "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
                     "local info = { suite = \"Rotorflight\", { 1, suite = 2 }; suite = 3 }\ninfo.suite = info[\"suite\"]\n"
@@ -1254,6 +1260,9 @@ def self_test():
         "suite handed to a function": ("local function f(x) end\nf(suite)", "hands `suite` on"),
         "a metatable": ('getmetatable("").__index = nil', "uses `getmetatable`"),
         "a table handed on in a call with a name": ('local key = "x"\nlocal function f() return type(math, key) end', "uses `math` whole"),
+        "a table of the radio chosen by a condition": ("local a = LCD_W\nlocal function f() return a and math end", "uses `math` whole"),
+        "a table of the radio behind a condition": ("local a = LCD_W\nlocal m = math or a", "uses `math` whole"),
+        "a table of the radio compared": ("local a = math == LCD_W", "uses `math` whole"),
         "a table of the radio indexed by itself": ("local x = math[math]", "uses `math` whole"),
         "a table with few names by a name made at run time": ('local key = "setColor"\nlcd[key](1, 2)', "uses `lcd` whole"),
         "a table handed on as self": ("table:insert(1)", "uses `table` whole"),
@@ -1346,6 +1355,12 @@ def self_test():
         with open(page, "w") as f:
             f.write("| `state.voltage` | volts |\n")
         key_cases = 0
+        # The file of the first phase, where a text on the same line looks like a comment.
+        facts = init_facts('return { name = "Up -- down", preflight = "ground.lua" } -- preflight = "no.lua"')
+        key_cases += 1
+        if facts["preflight"] != "ground.lua" or facts["name"] != "Up -- down":
+            print(f"FAIL init.lua with -- in a text: {facts}")
+            failures += 1
         # A field of the state the suite describes is fine (keys_green below); one it does not is not,
         # and neither is a suite without the page.
         for label, there, expect in (("field", True, "reads `state.secret`"), ("page", False, "could not be checked")):

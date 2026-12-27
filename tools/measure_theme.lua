@@ -45,18 +45,9 @@ if not token or token == "" then
 end
 local printLine = print
 
--- The preflight module the theme's init.lua names (preflight.lua when it names none).
-local preflightFile = "preflight.lua"
-do
-  local f = io.open(radio .. "/init.lua", "r")
-  if f then
-    local text = f:read("a")
-    f:close()
-    text = text:gsub("%-%-[^\n]*", "")
-    preflightFile = text:match('[%s,{]preflight%s*=%s*"([^"]+)"')
-      or text:match("[%s,{]preflight%s*=%s*'([^']+)'") or preflightFile
-  end
-end
+-- The preflight module the theme's init.lua names. suite_checks.py reads it there, where strings and
+-- comments are told apart, and hands it over; without that it is the file a theme has by default.
+local preflightFile = os.getenv("THEME_PREFLIGHT") or "preflight.lua"
 local preflightRan = false
 
 local function copyTheme(dest)
