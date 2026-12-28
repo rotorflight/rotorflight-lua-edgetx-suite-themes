@@ -2,7 +2,6 @@
 -- blocks that is lit from the least to the most with a mark at the figure now. The large screen shows it
 -- beside the instruments, the small ones on a page of their own (`flightview.lua`).
 local suite = ...
-local Status = suite.load("status.lua")
 
 local Flight = {}
 
@@ -91,13 +90,13 @@ function Flight.update(f, state, derived, scale, cells, heatUnit)
   local lowest = perCell(record.minVoltage, cells)
   band(RIGHT_BANDS[1], 3, 4.3, state.mainPowerLost ~= true and perCell(state.voltage, live) or nil, lowest, perCell(record.maxVoltage, cells))
   f.cells = cells > 0 and cells .. "S" or ""
-  local limit = Status.lowestVoltage(state)
-  f.low = lowest ~= nil and limit ~= nil and live > 0 and lowest <= limit / live
   local bec = number(state.bec_voltage)
   band(RIGHT_BANDS[2], 4, 13, bec and bec > 0 and bec or nil, number(record.minBecVoltage), number(record.maxBecVoltage))
   band(RIGHT_BANDS[3], 0, 120, number(derived.temp_esc), number(record.minEscTemp), number(record.maxEscTemp))
 
-  -- The rest as small texts. Watched and none is a 0, not watched is no line at all.
+  -- The rest as small texts. Watched and none is a 0, not watched is no line at all. The record counts a sag against
+  -- the limit of the flight itself, so the least voltage per cell takes its red from it as well, and not from the limit
+  -- of the pack or the helicopter that is there now.
   local sags = number(record.sagCount)
   f.sagged = sags ~= nil and sags > 0
   f.sags = sags and (sags > 0 and number(record.minSagCellVoltage) and format("%d x  %.2f V", sags, record.minSagCellVoltage) or format("%d", sags)) or nil
@@ -107,7 +106,7 @@ function Flight.update(f, state, derived, scale, cells, heatUnit)
   f.power = number(derived.TPWR) and format("%d mW", derived.TPWR) or nil
   f.skipped = number(derived["*Skp"]) and format("%d", derived["*Skp"]) or nil
   mask = mask .. (f.sags or "") .. "|" .. (f.mcu or "") .. "|" .. (f.watts or "") .. "|" .. (f.power and "p" or "")
-    .. (f.skipped and "k" or "") .. (f.low and "l" or "") .. f.cells
+    .. (f.skipped and "k" or "") .. f.cells
   return mask
 end
 
@@ -130,7 +129,7 @@ local function draw(P, G, f, def, x, base)
   P.text(x, base, def.heat and def.title .. " " .. P.v.heatUnit or def.title, look.muted)
   local b, right = f[key], x + w
   P.text(right - 3 * cw, base, b.at and function() local band = f[key] return band and band.now or "--" end or "--", look.muted, right - 2 * cw)
-  P.text(right - 2 * cw, base, b.least, key == "cell" and f.low and look.critical or look.text, right - cw)
+  P.text(right - 2 * cw, base, b.least, key == "cell" and f.sagged and look.critical or look.text, right - cw)
   P.text(right - cw, base, b.most, look.text, right)
 
   -- The blocks stand in a box of their own, so all bands share one line of cuts (`Flight.cut`).

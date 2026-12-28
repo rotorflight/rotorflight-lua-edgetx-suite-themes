@@ -24,8 +24,9 @@ the model is armed.
 
 A band is a scale of blocks, lit from the least to the most of the flight, with a mark at the figure now. A
 reading the flight has no figure for has no band, so there is one for each profile (P1 to P3) that was flown.
-The voltage per cell takes the number of cells the pack had at the disarm. A voltage sag is counted each
-time the pack goes down to the flight controller's minimum cell voltage or below.
+The voltage per cell takes the number of cells the pack had at the disarm. A voltage sag is counted when the pack
+goes down to the flight controller's minimum cell voltage or below, and anew once it has recovered. With a sag the
+least voltage per cell is red.
 
 On 800x480 all of it stands on one screen, in place of the picture. On the smaller screens the bands are a
 page of their own: in full screen the button at the upper right opens it and closes it again, and so does
@@ -70,7 +71,8 @@ The ring and the figure in it turn amber at the warning mark and red at the crit
 - **It needs a suite with the theme contract:** the snapshot 0.4.0 or later, and until that is out a suite built from
   its master at `c2ea02a` or later. An older suite cannot load the theme and shows its *Default* theme instead.
 - **On the card by hand:** the texts have to be put in first, then the theme goes into the folder
-  `/SCRIPTS/RFSUITE/user/dashboard/cockpit/`. [By hand](../../README.md#by-hand) has the steps.
+  `/SCRIPTS/RFSUITE/user/dashboard/cockpit/`. A card updated from an older suite may still use its old user folder.
+  [By hand](../../README.md#by-hand) has the steps, and the start of that page says which folder counts.
 - **The picture** is the one the suite finds for your model: a file in `/IMAGES` named like the craft, or the
   picture set in the radio's model settings. One without a background looks best. It keeps its proportions; a
   small one is enlarged and gets softer. Without one a helicopter in Rotorflight's design stands there.
