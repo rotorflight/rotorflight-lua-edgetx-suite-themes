@@ -10,7 +10,7 @@ return {
   track = lcd.RGB(198, 207, 214),
   accent = lcd.RGB(0, 93, 173),
   ok = lcd.RGB(16, 105, 58),
-  warning = lcd.RGB(189, 85, 0),
+  warning = lcd.RGB(173, 77, 0),
   critical = lcd.RGB(198, 20, 24),
   badge = lcd.RGB(198, 20, 24),
   onBadge = lcd.RGB(255, 255, 255),

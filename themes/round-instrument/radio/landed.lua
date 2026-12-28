@@ -22,7 +22,10 @@ function Landed.fill(v, state, derived, tools)
 
   -- The pack may be changed on the ground: what it gave is the record's, how large it was is kept from the
   -- landing, and the cells are the ones counted then, as the suite's own figures after a flight take them.
-  if v.record ~= flight.last then v.record, v.capacity = flight.last, tools.capacity(state) end
+  -- It is kept in the widget's memory (screen.lua), since a saved setting makes `v` anew.
+  local known = v.known
+  if known.record ~= flight.last then known.record, known.capacity = flight.last, tools.capacity(state) end
+  v.capacity = known.capacity
   -- A 0 in the record was read; without a reading there is no figure in it.
   local used = number(record.maxConsumedMah)
   v.used = used and whole(used) or nil
