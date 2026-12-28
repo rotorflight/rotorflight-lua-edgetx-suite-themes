@@ -591,15 +591,24 @@ def check_own_texts(folder, used, languages, uppers=frozenset()):
 
 
 def init_facts(text):
-    """What the checks need from init.lua, read as text without comments."""
+    """What the checks need from init.lua, read as text without comments. An entry inside a string is a
+    text and none of the manifest."""
     code = strip_lua_comments(text)
+    spans = string_spans(code)
+
+    def entry(pattern):
+        pattern, m = re.compile(pattern), None
+        while True:
+            m = pattern.search(code, m.start() + 1 if m else 0)
+            if not m or not any(start < m.start() < end for start, end, _ in spans):
+                return m
 
     def field(key):
-        m = re.search(r"(?<![\w.])" + key + r"""\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""", code)
+        m = entry(r"(?<![\w.])" + key + r"""\s*=\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
         if not m:
             return None
         return m.group(1) if m.group(1) is not None else m.group(2)
-    number = re.search(r"(?<![\w.])contract\s*=\s*(\d+)\s*[,;}\n]", code)
+    number = entry(r"(?<![\w.])contract\s*=\s*(\d+)\s*[,;}\n]")
     return {"name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
 
 
@@ -1361,6 +1370,14 @@ def self_test():
         if facts["preflight"] != "ground.lua" or facts["name"] != "Up -- down":
             print(f"FAIL init.lua with -- in a text: {facts}")
             failures += 1
+        # And where a text looks like an entry of the manifest.
+        for text in ("'preflight = \"init.lua\", contract = 7, name = \"No\"'", "[[\npreflight = \"init.lua\"\ncontract = 7,\nname = \"No\"]]",
+                     '"preflight = \'init.lua\', contract = 7, name = \'No\'"', "'name = \"'", "'preflight = \"'"):
+            facts = init_facts(f'local note = {text}\nreturn {{ name = "Up", contract = 1, preflight = "ground.lua" }}')
+            key_cases += 1
+            if facts != {"name": "Up", "preflight": "ground.lua", "contract": 1}:
+                print(f"FAIL init.lua with an entry in a text: {facts}")
+                failures += 1
         # A field of the state the suite describes is fine (keys_green below); one it does not is not,
         # and neither is a suite without the page.
         for label, there, expect in (("field", True, "reads `state.secret`"), ("page", False, "could not be checked")):
