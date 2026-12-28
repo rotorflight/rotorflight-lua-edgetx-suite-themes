@@ -12,6 +12,13 @@ return {
   postflight = "postflight.lua",
   configure = "configure.lua",
   fullscreen = "theme",
+  -- The pages in detail, drawn by the theme (pages.lua); loaded when one of them is opened.
+  views = {
+    { id = "detail_battery", module = "page_battery.lua" },
+    { id = "detail_link", module = "page_link.lua" },
+    { id = "detail_status", module = "page_status.lua" },
+    { id = "detail_telemetry", module = "page_telemetry.lua" },
+  },
   -- Each id has to stand in configure.lua too; "keys" is the suite's own page.
   pages = {
     { id = "look", title = "@i18n(app.pages.settings_dashboard_settings.urban_page_look)@" },

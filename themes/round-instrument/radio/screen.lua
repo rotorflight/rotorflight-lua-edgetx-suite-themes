@@ -2,9 +2,7 @@
 -- on each side of it, four values under it and, on the large screen, four small ones under those.
 local suite = ...
 local Values = suite.load("values.lua")
-local Status = suite.load("status.lua")
 local PLACES = suite.load("places.lua")
-local OPTIONS = suite.load("options.lua")
 
 local Screen = {}
 
@@ -304,10 +302,12 @@ local function dial(nodes, v, phase, ox, oy, size, look, text, action)
   end
 end
 
---- The most of `text` that finds room, with an ellipsis where something had to go.
+--- `text` as far as it finds room, with an ellipsis where something had to go.
 local function cut(text, room, font)
-  if width(text, font) <= room then return text end
-  local last = #text
+  local whole = width(text, font)
+  if whole <= room then return text end
+  -- From a little more than the share of it that fits, so that a long text is not measured letter by letter.
+  local last = math.min(#text, floor(#text * room / whole) + 4)
   while last > 0 do
     last = last - 1
     -- Not within a letter of more than one byte.
@@ -491,7 +491,11 @@ local function landedFoot(nodes, v, ox, oy, size, look, action)
   end
 end
 
-local PEN = { label = label, line = line, width = width }
+local PEN = { label = label, line = line, width = width, button = button, cut = cut }
+
+-- For the pages in detail (pages.lua).
+Screen.pen, Screen.sizeFor = PEN, sizeFor
+function Screen.lookFor(state) return lookOf(Values.look(state)) end
 
 -- What the keys do in full screen, as the pilot set them on the suite's page of the theme's settings. A
 -- key left on Nothing is not bound.
@@ -520,37 +524,18 @@ local function memoryOf(state)
   return MEMORY[#MEMORY]
 end
 
--- The pass that begins the flight and loads the flight's own file for it is the dearest there is. The flight screen
--- stands since the arming by then, drawn by the ground's file, so the new file hands on what stands and the readings
--- named on the ground; the next key works it out anew. Where calls come far apart it is a good two seconds old.
-local function standing(known, state)
-  local v = known.hand
-  if not v or not v.key or getTime() - v.at >= 300 then return false end
-  -- Not over a link that was away since, and not with other choices than those the readings were named for.
-  if state.rfConnected ~= true or (state.linkSeconds or 0) < Status.FRESH then return false end
-  local now, named = state.themeConfig or OPTIONS, known.places
-  return now.row1 == named.row1 and now.row2 == named.row2 and now.row3 == named.row3 and now.row4 == named.row4
-    and now.small1 == named.small1 and now.small2 == named.small2 and now.small3 == named.small3 and now.small4 == named.small4
-end
-
---- What a phase module returns: the readings it needs, the key and the build. `ground` is true for the flight screen
---- of the ground's file.
-function Screen.phase(phase, ground)
+--- What a phase module returns: the readings it needs, the key and the build. `late` is true for the flight's own file.
+function Screen.phase(phase, late)
   local M = {}
 
-  -- Asked once for each load of the theme, and a changed setting loads it anew.
+  -- Asked once for each load of the theme, and a changed setting loads it anew. The flight's readings are named on the
+  -- ground already, and handed on where the choices are the same.
   function M.sources(_, state)
     if not state then return Values.sources(phase, {}) end
     local known = memoryOf(state)
-    if phase == "inflight" and known.places and standing(known, state) then
-      -- The key behind this load takes it over.
-      known.handing = known.hand
-      return known.flightSources
-    end
+    if late and known.named and Values.same(known.choices, state.themeConfig) then return known.named end
     if phase == "preflight" then
-      -- A saved setting brings a table of its own, so this one stays what it is.
-      known.places, known.flightSources = state.themeConfig or OPTIONS, Values.sources("inflight", state)
-      known.hand, known.handing = nil, nil
+      known.choices, known.named = state.themeConfig, Values.sources("inflight", state)
     end
     return Values.sources(phase, state)
   end
@@ -564,39 +549,35 @@ function Screen.phase(phase, ground)
     if not v then
       if count >= 4 then kept, count = {}, 0 end
       count = count + 1
-      local known = memoryOf(state)
-      if phase == "inflight" and not ground and known.handing then
-        v = known.handing
-        v.handed = true
-      else
-        v = { seen = {}, known = known }
-      end
-      if phase == "inflight" then known.hand, known.handing = ground and v or nil, nil end
+      v = { seen = {}, known = memoryOf(state) }
       kept[state] = v
     end
     return v
   end
 
-  function M.renderKey(zone, state)
-    local v = valuesOf(state)
-    if v.handed then
-      v.handed = nil
-      -- The word is judged in every key, in this one too: only what still says the same is handed on.
-      local derived = state.derived or {}
-      local level, matter = Status.judge(state, derived, Values.level(state), v.warn, v.critical, v.known)
-      if v.matter == matter and v.level == (level or 0) then
-        if matter == "link" or matter == "esc_status" then v.word = Values.report(v, matter, state, derived) end
-        return v.key
-      end
-    end
-    v.at = getTime()
+  local function work(zone, state, v)
     v.key = (zone.w or 0) .. "x" .. (zone.h or 0) .. "|" .. Values.update(phase, state, v)
     return v.key
   end
 
+  -- The pass that begins the flight loads the flight's own file and asks for its first key, and is the dearest there is.
+  -- So that key says nothing yet: the values are worked out by the build, a pass of its own behind it. Until they change
+  -- the shape of the screen they go on under that first key, else the same screen would be built twice.
+  local FIRST = "first"
+
+  function M.renderKey(zone, state)
+    local v = valuesOf(state)
+    if late and not v.asked then
+      v.asked = true
+      return FIRST
+    end
+    local key = work(zone, state, v)
+    return key == v.first and FIRST or key
+  end
+
   function M.build(zone, state, ctx)
     local v = valuesOf(state)
-    if not v.key then M.renderKey(zone, state) end
+    if not v.key then v.first = work(zone, state, v) end
     local look, size = lookOf(v.look), sizeFor(zone)
     local zx, zy, zw, zh = zone.x or 0, zone.y or 0, zone.w or LCD_W, zone.h or LCD_H
     bindKeys(ctx, state.themeConfig)

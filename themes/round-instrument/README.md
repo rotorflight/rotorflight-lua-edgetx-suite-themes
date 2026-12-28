@@ -94,14 +94,15 @@ the place of the highest power where it has been chosen and recorded.
   not noticed. A headspeed or a current of the
   helicopter before stays as long as the new one sends none.
 - Temperatures and the altitude are shown in the units chosen under *Settings* → *Localization*.
-- **In full screen four places open a page of the suite with more on the subject:** the ring opens the battery, the
+- **In full screen four places open a page with more on the subject:** the ring opens the battery, the
   link's value the link, the word at the top right the status, also while no word stands there, and the values under
   the ring the telemetry. After the flight the first column opens the link; where you have chosen the link twice, the
   first of the two does. Two thin angles mark each place, unless you have switched them off. The pages only show, so
   they open while the model is armed too.
 - In full screen two buttons stand at the top left. The first opens the quick menu. The second opens the
   suite's tool, which works only while the model is disarmed: while it is armed the button is grey and a press
-  does nothing. A short press on RTN leaves full screen. The keys can do the same, see *Keys* under *Settings*.
+  does nothing. A short press on RTN leaves full screen, or closes the page that is open. The keys can do the
+  same, see *Keys* under *Settings*.
 - A name too long for the header is left out; the arm state and the word at the right stay.
 - A widget too small for the ring shows the battery as a figure over a bar, with the headspeed and the
   flight time beside it where they fit.

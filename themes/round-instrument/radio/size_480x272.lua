@@ -12,5 +12,7 @@ return {
   landed = { air = 4, w = 116, y = 27, step = 37, figureY = 15, nowY = 3, dashY = 11, dash = 7, space = 4, timeY = 41, rightY = 84,
     lines = { y = { 222, 244 }, short = { 222, 244 } } },
   row = { ruleY = 217, labelY = 220, valueY = 237, unitY = 247, x = { 10, 128, 246, 364 }, w = 114, lead = 6 },
+  page = { top = 26, ringX = 110, ringY = 148, colX = 236, colY = 30, step = 29, rowFont = STDSIZE, pairY = { 88, 208 }, pairR = 48, pairThick = 10,
+    halfW = 214, reasons = 4, eventW = 220, eventGap = 3 },
   lower = 4, small = SMLSIZE, value = MIDSIZE, big = DBLSIZE, hero = XLSIZE, word = BOLD,
 }

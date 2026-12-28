@@ -1,5 +1,5 @@
--- What the screens say, worked out twice a second in the widget's own pass (from `renderKey`), so
--- that the functions on the screen only hand on a finished text. `update` fills `v` and answers a
+-- What the screens say, worked out twice a second in the widget's own pass (from `renderKey`, and in the
+-- first build of a flight), so that the functions on the screen only hand on a finished text. `update` fills `v` and answers a
 -- key: whatever changes the shape of the screen is in it, and a new key builds the screen anew.
 local suite = ...
 local Status = suite.load("status.lua")
@@ -49,6 +49,13 @@ local function chosen(state, phase)
   return list
 end
 
+--- Whether two of the suite's tables of choices have the same values under the ring.
+function Values.same(one, other)
+  one, other = one or OPTIONS, other or OPTIONS
+  return one.row1 == other.row1 and one.row2 == other.row2 and one.row3 == other.row3 and one.row4 == other.row4
+    and one.small1 == other.small1 and one.small2 == other.small2 and one.small3 == other.small3 and one.small4 == other.small4
+end
+
 --- The readings a phase needs beyond the fixed fields: what its places show, and the sensors that tell a
 --- fixed field at 0 from one never read. The ground's file draws the flight screen as well.
 function Values.sources(phase, state)
@@ -73,7 +80,6 @@ function Values.sources(phase, state)
   end
   places("inflight")
   if phase == "preflight" then
-    name("armdisableflags")
     places(phase)
   end
   return list
@@ -157,13 +163,19 @@ local function figure(v, place, value)
   return whole(value)
 end
 
--- A link quality in per cent; on these two sources the figure is a signal strength in dBm.
+--- The link's quality in per cent, or nil: on these two sources the figure is a signal strength in dBm, and a 0 while the link
+--- is up is a reading that is late.
+function Values.quality(state)
+  local source, lq = state.lqSource, state.lq
+  if source and source ~= "1RSS" and source ~= "2RSS" and type(lq) == "number" and lq > 0 and lq <= 100 then return lq end
+  return nil
+end
+
 local function linkOf(v, state)
   local source = state.lqSource
-  if source == "1RSS" or source == "2RSS" then v.linkUnit = "dBm" end
-  local lq = source and state.lq or nil
-  if type(lq) ~= "number" or v.linkUnit == "%" and (lq <= 0 or lq > 100) then return nil end
-  return lq
+  if source ~= "1RSS" and source ~= "2RSS" then return Values.quality(state) end
+  v.linkUnit = "dBm"
+  return type(state.lq) == "number" and state.lq or nil
 end
 
 --- The pack's voltage. What is left behind a lost main pack is the reserve's, not the pack's.
@@ -217,10 +229,10 @@ end
 
 function SCREENS.preflight(v, state, derived)
   common(v, state, derived)
-  local flags = derived.armdisableflags
-  -- Ready is only what is known to be disarmed.
-  if type(flags) ~= "number" or flags <= 0 and state.armedSeen ~= true then v.arming, v.reasons = nil, ""
-  elseif flags > 0 then v.arming, v.reasons = "blocked", reasons(floor(flags), 4)
+  local flags = state.armDisableFlags
+  -- Ready is only what is known to be disarmed, with nothing read that is in the way.
+  if state.armDisableSeen ~= true or flags == 0 and state.armedTaken ~= true then v.arming, v.reasons = nil, ""
+  elseif flags > 0 then v.arming, v.reasons = "blocked", reasons(flags, 4)
   else v.arming, v.reasons = "ready", "" end
   -- The battery profile in use, and the pack picked for this model, unless the question for it is open.
   local pick = state.batteryPick
@@ -236,7 +248,7 @@ function SCREENS.postflight(v, state, derived)
 end
 
 --- The look the pilot has chosen here, or that of the suite.
-local function lookName(state)
+function Values.look(state)
   local look = (state.themeConfig or OPTIONS).look
   if look ~= "light" and look ~= "dark" then look = state.scheme end
   return look == "light" and "light" or "dark"
@@ -248,19 +260,10 @@ function Values.level(state)
   return floor(state.fuel + 0.5)
 end
 
---- The two words that say more than what is the matter: the link's figure, which stands under the ring as well, and the
---- ESC's own report.
-function Values.report(v, matter, state, derived)
-  if matter ~= "link" then return derived.esc_status_live or WORDS.esc_status end
-  local figure = whole(state.lq)
-  if v.link then v.link = figure end
-  return format("%s %s %%", WORDS.link, figure)
-end
-
 function Values.update(phase, state, v)
   local derived = state.derived or {}
   -- The two marks on the ring are the levels the pilot has set for every theme.
-  v.look, v.warn, v.critical = lookName(state), state.fuelLevels.low, state.fuelLevels.critical
+  v.look, v.warn, v.critical = Values.look(state), state.fuelLevels.low, state.fuelLevels.critical
   v.marks = (state.themeConfig or OPTIONS).marks ~= "off"
   v.heatUnit = state.units and state.units.temperature == "F" and "°F" or "°C"
   v.metreUnit = state.units and state.units.altitude == "ft" and "ft" or "m"
@@ -321,7 +324,8 @@ function Values.update(phase, state, v)
       if v.seen[place] then v[place] = "--" end
     end
   end
-  if matter == "link" or matter == "esc_status" then v.word = Values.report(v, matter, state, derived)
+  if matter == "link" then v.word = format("%s %s %%", WORDS.link, whole(state.lq))
+  elseif matter == "esc_status" then v.word = derived.esc_status_live or WORDS.esc_status
   elseif matter == "gone" then v.word = "@i18n(widgets.dashboard.urban_disconnected):upper()@"
   elseif matter == "not_full" then v.word = "@i18n(app.pages.settings_audio_events.pack_not_full):upper()@"
   elseif matter == "fuel_critical" and state.armed ~= true then v.word = WORDS.fuel_warn
@@ -333,7 +337,7 @@ function Values.update(phase, state, v)
   elseif v.fuelKnown and fuel <= v.warn then v.ring = "warning" end
 
   v.name = derived.model_name or "--"
-  v.arm = state.armedSeen == true and (state.armed == true and "armed" or "disarmed") or nil
+  v.arm = state.armedTaken == true and (state.armed == true and "armed" or "disarmed") or nil
   v.cells = tonumber(state.batteryCellCount) or 0
   v.pack = v.cells > 0 and " " .. v.cells .. "S" or ""
 

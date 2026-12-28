@@ -13,5 +13,7 @@ return {
     lines = { y = { 390, 445 }, short = { 376, 404 } } },
   row = { ruleY = 368, labelY = 372, valueY = 389, unitY = 404, x = { 28, 226, 424, 622 }, w = 190, lead = 12 },
   foot = { ruleY = 434, y = 445 },
+  page = { top = 48, ringX = 214, ringY = 262, colX = 440, colY = 58, step = 50, rowFont = STDSIZE, pairY = { 156, 366 }, pairR = 88, pairThick = 16,
+    halfW = 350, reasons = 5, eventW = 350, eventGap = 6 },
   lower = 5, small = SMLSIZE, value = MIDSIZE, big = XLSIZE, hero = XXLSIZE, word = MIDSIZE,
 }
