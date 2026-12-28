@@ -57,8 +57,9 @@ names the worst there is:
 where it is sent, and before the flight for arming; and it says that the ESC reports no warning and no fault, as far
 as it reports any. It stands there only while each of them has been read and is good. If the battery level, the
 voltage or the link has not been read, or cannot be judged, *ALL OK* does not stand there; nor once a temperature or a
-report of the ESC that was there is missing. The theme goes by what the suite hands it: an ESC that has stopped can
-keep its last figure there. After the flight it is not shown.
+report of the ESC that was there is missing. The theme goes by what the suite hands it, and that can be a last figure:
+that of an ESC that has stopped, or, right after a new connection, a voltage or a link quality from the one before
+(see *Good to know*). After the flight it is not shown.
 
 ## Settings
 
@@ -90,13 +91,13 @@ the place of the highest power where it has been chosen and recorded.
   level to judge it by.
 - While the link is gone in flight the suite shows its own waiting screen in place of any theme.
 - Right after a new connection the suite still holds the last voltage and link quality of the one before
-  until new ones arrive. So ALL OK waits until the link has been up for 5 seconds; a reading that takes longer is
-  not noticed. A headspeed or a current of the
+  until new ones arrive. So ALL OK waits until the link has been up for 5 seconds. Where a new reading takes longer, it
+  can stand on the old one: nothing tells the theme how old a single reading is. A headspeed or a current of the
   helicopter before stays as long as the new one sends none.
 - Temperatures and the altitude are shown in the units chosen under *Settings* → *Localization*.
 - **In full screen four places open a page with more on the subject:** the ring opens the battery, the
-  link's value the link, the word at the top right the status, also while no word stands there, and the values under
-  the ring the telemetry. After the flight the first column opens the link; where you have chosen the link twice, the
+  link's value the link (the telemetry, as long as no link value has been read), the word at the top right the
+  status, also while no word stands there, and the values under the ring the telemetry. After the flight the first column opens the link; where you have chosen the link twice, the
   first of the two does. Two thin angles mark each place, unless you have switched them off. The pages only show, so
   they open while the model is armed too.
 - In full screen two buttons stand at the top left. The first opens the quick menu. The second opens the
