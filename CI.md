@@ -53,7 +53,7 @@ repository.
 The job is `python3 tools/suite_checks.py --suite edgetx --base origin/master`.
 
 **Which suite release.** `suite.tested` names the suite's release tags in full
-(`snapshot/0.3.0`); a tag the suite's repository does not have fails the job. The suite is checked
+(`snapshot/0.4.0`); a tag the suite's repository does not have fails the job. The suite is checked
 out **at that tag**:
 
 - at **every** listed release, the translation keys and the languages:
