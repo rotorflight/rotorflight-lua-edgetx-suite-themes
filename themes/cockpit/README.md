@@ -95,4 +95,4 @@ at 0647cbfc, GPL-3.0). Everything else is drawn by the theme.
 
 ## Changes
 
-- **1.0.0** First version.
+- **0.1.0** First version.

@@ -3,7 +3,7 @@
   "id": "cockpit",
   "name": "Cockpit",
   "description": "Digits like a segment display, two needle instruments and a picture of your model, dark or light.",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "maintainers": ["flugifix"],
   "contract": 1,
   "suite": { "tested": [] },
