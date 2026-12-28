@@ -101,7 +101,7 @@ local numbers = 0
 --- Adds a number whose right edge is `right` and whose top is `y`. It reads `values[key]`: a whole number
 --- without its point, or nil, which is drawn as dashes, as is a number too large for its places.
 --- `o`: right, y, h, places, mark, colon, values, key, solid (places at the end that are never weak),
---- color, weak, ground
+--- color, weak, ground; `read`, a function to ask for the value in place of `values`
 function Digits.add(nodes, o)
   local size, h, places = SIZES[o.h], o.h, o.places
   local w, t, step, fine = size[1], size[2], size[3], size[4]
@@ -110,7 +110,7 @@ function Digits.add(nodes, o)
   local across, down = placesOf(h, w, half, mid - top, bottom - top)
   local limit, form = floor(10 ^ places), "%0" .. places .. "d"
   local solid = places - (o.solid or (mark or 0) + 1)
-  local values, key = o.values, o.key
+  local values, key, read = o.values, o.key, o.read
   local pts, weak = {}, {}
   local shown, before = false, {}
   local function update(v)
@@ -141,10 +141,11 @@ function Digits.add(nodes, o)
   end
 
   -- The value stands there at once: until its first turn the number would be empty.
-  update(values[key])
+  if read then update(read()) else update(values[key]) end
   numbers = numbers + 1
   local turn = numbers % EVERY
   local color, dim = o.color, o.weak
+  local ink = type(color) == "function" and color or nil
   local children = {}
   for i = 1, places do
     local mine = pts[i]
@@ -152,14 +153,16 @@ function Digits.add(nodes, o)
       -- The first digit looks for a new value, the others only hand out their points.
       pts = i == 1 and function()
           turn = turn + 1
-          if turn >= EVERY then
+          -- One that is asked for by `read` has a colour that goes with it, so it looks each time.
+          if read or turn >= EVERY then
             turn = 0
-            local v = values[key]
+            local v
+            if read then v = read() else v = values[key] end
             if v ~= shown then update(v) end
           end
           return mine
         end or function() return mine end,
-      color = i <= solid and function() return weak[i] and dim or color end or color }
+      color = i <= solid and function() return weak[i] and dim or ink and ink() or color end or color }
   end
 
   children[places + 1] = { type = "line", thickness = fine, pts = Digits.cut(h, places, mark), color = o.ground }

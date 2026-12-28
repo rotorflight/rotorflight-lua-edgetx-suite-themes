@@ -872,4 +872,14 @@ function Screen.flightView()
   return V
 end
 
+-- What the pages in detail (page.lua) are drawn with as well.
+Screen.kit = { sizeFor = sizeFor, prepare = prepare, painter = painter, lookOf = lookOf, ground = ground, width = width, box = box,
+  battery = battery, selector = selector, fitted = fitted,
+  -- Which places the widget's own screen has seen a reading for.
+  seenBy = function(state)
+    local v, seen = keptBefore[state] or keptAfter[state], {}
+    for name in pairs(v and v.seen or seen) do seen[name] = true end
+    return seen
+  end }
+
 return Screen

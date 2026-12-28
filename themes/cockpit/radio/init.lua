@@ -12,7 +12,14 @@ return {
   configure = "configure.lua",
   fullscreen = "theme",
   -- The figures of the last flight, a page of their own on the small screens.
-  views = { { id = "flight", module = "flightview.lua" } },
+  -- And the four pages in detail, drawn by the theme out of what the suite hands over for them.
+  views = {
+    { id = "flight", module = "flightview.lua" },
+    { id = "detail_battery", module = "page_battery.lua" },
+    { id = "detail_link", module = "page_link.lua" },
+    { id = "detail_status", module = "page_status.lua" },
+    { id = "detail_telemetry", module = "page_telemetry.lua" },
+  },
   -- Each id has to stand in configure.lua too; "keys" is the suite's own page.
   pages = {
     { id = "look", title = "@i18n(app.pages.settings_dashboard_settings.urban_page_look)@" },

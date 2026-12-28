@@ -68,14 +68,17 @@ the capacity stand in the ring as well, only before the flight, and give way to 
 ### In full screen
 
 Two buttons stand at the top left: the first opens the quick menu, the second the suite's tool. The tool opens only while the model is
-disarmed, so its button is grey while it is armed. Four places open a page of the suite with more:
+disarmed, so its button is grey while it is armed. Four places open a page with more:
 
 | Press on | It opens |
 | --- | --- |
-| the battery ring | the battery |
-| the link | the link |
-| the rows under the headspeed, on 800x480 after the flight the bands at the left | the telemetry |
-| the place of the message under the rows | the status |
+| the battery ring | the battery: the ring stays, and beside it stand the cell voltage on a scale from a little under the flight controller's minimum to a full cell, with a mark at the minimum and at the warning, the least and the most of the flight, pack voltage, picked pack, profile, cells, capacity and reserve |
+| the link | the link: at the left what the helicopter receives, at the right what the radio receives, each with its link quality and signal strength; the signal-to-noise ratio of both ways, transmitter power, the lowest link quality of the flight and the packet rate |
+| the rows under the headspeed, on 800x480 after the flight the bands at the left | the telemetry: twelve readings, with the least (an angle down) and the most (an angle up) of the flight where the suite keeps them |
+| the place of the message under the rows | the status: armed or not, what blocks arming, with the number of the reasons that find no room, governor, throttle and ESC, and at the right what happened last with its time |
+
+After a flight a page stands on when the link goes: it says DISCONNECTED then, and its last figures are grey. The X at the upper right
+or a short press on RTN closes a page.
 
 They are there on the screens of the ground, of the flight and after it, not on the page with the bands. Two thin angles mark each of them;
 the setting *Frames on tap areas* takes the angles away, the places stay. What the keys do is set on the

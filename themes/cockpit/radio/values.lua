@@ -112,7 +112,7 @@ end
 -- a text of their numbers. The words beside it are the cells and the capacity in use, and before the flight the pack picked.
 local function profiles(v, state, phase, size)
   local active, config = tonumber(state.batteryProfile), state.battery_config
-  if phase == "postflight" or not active or type(config) ~= "table" then v.packs = nil return "" end
+  if phase == "postflight" or not active or type(config) ~= "table" then v.packs, v.packKey = nil, "" return "" end
   local list = ""
   for i = 1, 6 do
     if i == active or positive(tonumber(config["batteryCapacity_" .. (i - 1)])) then list = list .. i end
@@ -121,7 +121,8 @@ local function profiles(v, state, phase, size)
   if phase == "preflight" and v.seen.used ~= true and state.batteryPick then name = state.batteryPick.selectedName or "" end
   v.packs, v.pack, v.packName = list, active, name
   v.packCells, v.packSize = cells > 0 and floor(cells) .. "S" or "", size and floor(size) .. "" or ""
-  return list .. "/" .. active .. "/" .. v.packCells .. "/" .. v.packSize .. "/" .. name
+  v.packKey = list .. "/" .. active .. "/" .. v.packCells .. "/" .. v.packSize .. "/" .. name
+  return v.packKey
 end
 
 local function perCell(volts, cells)
@@ -332,7 +333,8 @@ function Values.update(phase, state, v)
     local flags = derived.armdisableflags
     if type(flags) ~= "number" then v.arming, v.reasons = nil, ""
     elseif flags > 0 then v.arming, v.reasons = "blocked", reasons(floor(flags), 2)
-    else v.arming, v.reasons = "ready", "" end
+    -- Nor ready while the suite refuses the arm state.
+    else v.arming, v.reasons = state.armedTaken ~= false and "ready" or nil, "" end
   end
 
   -- The link as blocks.
@@ -372,7 +374,12 @@ function Values.update(phase, state, v)
   elseif mode == 0 then v.governor = "@i18n(widgets.governor.OFF)@"
   elseif mode == 1 then v.governor = "@i18n(widgets.governor.MODE_LIMIT)@"
   else v.governor = governor and (GOVERNOR[governor] or "--") or nil end
-  v.arm = state.armedSeen == true and (state.armed == true and "armed" or "disarmed") or nil
+  -- Never disarmed on a guess: not before the arm state has been read, nor while the suite refuses a reading because the
+  -- flight controller says otherwise.
+  v.arm = nil
+  if state.armedSeen == true then
+    if state.armed == true then v.arm = "armed" elseif state.armedTaken ~= false then v.arm = "disarmed" end
+  end
 
   v.title = "@i18n(theme.flight)@" .. (positive(state.flights) and " " .. whole(state.flights) or "")
 
