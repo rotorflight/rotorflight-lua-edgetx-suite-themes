@@ -236,13 +236,54 @@ function Values.shape(state)
   return look, scale
 end
 
+-- The battery: the level with its ring and what the pack gave. After the flight both are the flight's, kept from the
+-- landing since the pack may be changed on the ground. Answers the level as it is now, and the pack's capacity.
+local function pack(phase, state, v)
+  local n, after = v.n, phase == "postflight"
+  local live = state.fuelTelemetrySeen == true and type(state.fuel) == "number" and state.mainPowerLost ~= true
+    and floor(state.fuel + 0.5) or nil
+  -- Without a link the level itself can be 0: the one from before the loss stands, in grey.
+  if state.linkLostSeconds ~= nil then live = state.fuelBeforeLoss and floor(state.fuelBeforeLoss + 0.5) or nil end
+  local fuel = live
+  if after then
+    local record = state.flight and state.flight.last or NONE
+    fuel = record.minFuel and floor(record.minFuel + 0.5) or nil
+    -- One figure for the screen and for the page of the flight, whichever is built first.
+    n.used, v.cells = landed(state)
+  else
+    n.used = positive(state.consumedMah)
+  end
+  n.used = n.used and floor(n.used + 0.5) or nil
+  local size = capacity(state)
+  v.usedPlaces = ((size or 0) > 9999 or (n.used or 0) > 9999) and 5 or 4
+  v.fuelKnown = seenOr(v, "fuel", fuel)
+  n.fuel = fuel
+  v.lit = fuel and fuel > 0 and math.max(1, floor(math.min(fuel, 100) * 18 / 100 + 0.5)) or 0
+  v.ring = "ok"
+  if fuel and fuel <= v.critical then v.ring = "critical" elseif fuel and fuel <= v.warn then v.ring = "warning" end
+  return live, size
+end
+
+-- What the pilot has chosen changes only with a new load of the theme, which clears `ids`.
+local function choose(phase, state, v)
+  if v.ids then return end
+  v.look, v.warn, v.critical, v.scale, v.marks = options(state)
+  v.ids = chosen(state, phase)
+end
+
+--- For the page of the battery, whose key the suite asks for with every pass: the ring, what the pack gave and the profiles
+--- alone.
+function Values.battery(phase, state, v)
+  choose(phase, state, v)
+  local _, size = pack(phase, state, v)
+  v.old = phase ~= "postflight" and (state.rfConnected ~= true or state.linkLostSeconds ~= nil)
+  return table.concat({ phase, v.look, v.ring, v.fuelKnown and "f" or "", v.usedPlaces, seenOr(v, "used", v.n.used) and "u" or "",
+    profiles(v, state, phase, size), v.old and "o" or "" }, "|")
+end
+
 function Values.update(phase, state, v)
   local derived, n, t = state.derived or {}, v.n, v.t
-  -- What the pilot has chosen changes only with a new load of the theme, which clears `ids`.
-  if not v.ids then
-    v.look, v.warn, v.critical, v.scale, v.marks = options(state)
-    v.ids = chosen(state, phase)
-  end
+  choose(phase, state, v)
   v.heatUnit = state.units and state.units.temperature == "F" and "°F" or "°C"
   v.metreUnit = state.units and state.units.altitude == "ft" and "ft" or "m"
   local ids = v.ids
@@ -303,28 +344,8 @@ function Values.update(phase, state, v)
   end
   table.sort(mask)
 
-  -- The battery: after the flight the level it landed with, and what the pack gave, kept from the landing
-  -- since the pack may be changed on the ground.
-  local live = state.fuelTelemetrySeen == true and type(state.fuel) == "number" and state.mainPowerLost ~= true
-    and floor(state.fuel + 0.5) or nil
-  -- Without a link the level itself can be 0: the one from before the loss stands, in grey.
-  if state.linkLostSeconds ~= nil then live = state.fuelBeforeLoss and floor(state.fuelBeforeLoss + 0.5) or nil end
-  local fuel = live
-  if after then
-    fuel = record.minFuel and floor(record.minFuel + 0.5) or nil
-    -- One figure for the screen and for the page of the flight, whichever is built first.
-    n.used, v.cells = landed(state)
-  else
-    n.used = positive(state.consumedMah)
-  end
-  n.used = n.used and floor(n.used + 0.5) or nil
-  local size = capacity(state)
-  v.usedPlaces = ((size or 0) > 9999 or (n.used or 0) > 9999) and 5 or 4
-  v.fuelKnown = seenOr(v, "fuel", fuel)
-  n.fuel = fuel
-  v.lit = fuel and fuel > 0 and math.max(1, floor(math.min(fuel, 100) * 18 / 100 + 0.5)) or 0
-  v.ring = "ok"
-  if fuel and fuel <= v.critical then v.ring = "critical" elseif fuel and fuel <= v.warn then v.ring = "warning" end
+  local live, size = pack(phase, state, v)
+  local fuel = n.fuel
 
   local flown = ""
   if after then

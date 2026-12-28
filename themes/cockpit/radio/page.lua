@@ -81,12 +81,16 @@ local function scale(P, F, x, y, w, row)
   return all
 end
 
--- A text cut to its room, worked out anew only when it has changed: a name can be longer than its line.
-local function short(read, font, room)
+-- A text cut to its room, worked out anew only when it has changed: a name can be longer than its line. Lines that hand
+-- their texts on to one another share `cut`, where each stands as it was cut once.
+local function short(read, font, room, cut)
   local before, text = nil, ""
   return function()
     local now = read()
-    if now ~= before then before, text = now, now and K.fitted(now, font, room) or "" end
+    if now ~= before then
+      before, text = now, now and (cut and cut[now] or K.fitted(now, font, room)) or ""
+      if cut and now then cut[now] = text end
+    end
     return text
   end
 end
@@ -104,12 +108,13 @@ local function line(P, x, to, base, row, ink)
 end
 
 -- The least and the most of the flight carry a sign and not a word, which has room at every size: an angle down, an angle up.
-local function sign(P, x, base, most, read)
+-- `shown` answers whether there is a figure to it.
+local function sign(P, x, base, most, shown)
   local s = P.size.ascent // 4
   local low, high = base - 2, base - 2 - s
   if most then low, high = high, low end
   P.line(P.look.muted, 2, { { x, high }, { x + s, low }, { x + 2 * s, high } })
-  P.nodes[#P.nodes].visible = function() return read() ~= "-" end
+  P.nodes[#P.nodes].visible = shown
   return x + 2 * s + 5
 end
 
@@ -245,26 +250,30 @@ function DRAW.status(P, F, size, look, page)
     rule(P, F.l, F.mid, base - size.ascent - 3)
     line(P, F.l, F.mid, base, by[id])
   end
-  local x = F.two + K.width("00:00:00", font) + 10
+  local x, cut = F.two + K.width("00:00:00", font) + 10, {}
   for i = 1, S.all do
     local base = S.events + (i - 1) * S.line
-    P.text(F.two, base, function() return (page.events(i)) or "" end, look.muted)
-    P.text(x, base, short(function()
-      local _, words = page.events(i)
-      return words
-    end, font, F.r - x), function()
-      local _, _, level = page.events(i)
-      return level and level ~= "ok" and look[LEVELS[level]] or look.text
-    end)
+    -- Asked for once for the line, by its time.
+    local time, words, level = page.events(i)
+    P.text(F.two, base, function()
+      time, words, level = page.events(i)
+      return time or ""
+    end, look.muted)
+    P.text(x, base, short(function() return words end, font, F.r - x, cut),
+      function() return level and level ~= "ok" and look[LEVELS[level]] or look.text end)
   end
 end
 
--- A figure the flight has none of leaves its place empty.
+-- A figure the flight has none of leaves its place empty. Answers the text, and whether there is one, for its sign.
 local function blank(read)
-  return function()
+  local text = ""
+  local function ask()
     local value = read()
-    return value == "-" and "" or value
+    text = value == "-" and "" or value
+    return text
   end
+  ask()
+  return ask, function() return text ~= "" end
 end
 
 function DRAW.telemetry(P, F, size, look, page)
@@ -279,10 +288,14 @@ function DRAW.telemetry(P, F, size, look, page)
     P.text(x, top + T.base, K.fitted(row.label, font, to - x - K.width(" " .. row.unit, font)), look.muted)
     P.nodes[#P.nodes + 1] = { type = "label", x = x, y = top + T.y, w = to - x, font = K.width(row.sample, MIDSIZE) <= to - x and MIDSIZE or STDSIZE,
       align = LEFT, text = row.value, color = inkOf(P, row, look.text) }
-    if row.lowest then P.text(sign(P, x, top + T.low, false, row.lowest), top + T.low, blank(row.lowest), look.muted) end
+    if row.lowest then
+      local text, shown = blank(row.lowest)
+      P.text(sign(P, x, top + T.low, false, shown), top + T.low, text, look.muted)
+    end
     if row.highest then
-      sign(P, to - math.max(K.width(row.sample, font), K.width("88888", font)) - 2 * (size.ascent // 4) - 5, top + T.low, true, row.highest)
-      P.text(x + w // 2 - 6, top + T.low, blank(row.highest), look.muted, to)
+      local text, shown = blank(row.highest)
+      sign(P, to - math.max(K.width(row.sample, font), K.width("88888", font)) - 2 * (size.ascent // 4) - 5, top + T.low, true, shown)
+      P.text(x + w // 2 - 6, top + T.low, text, look.muted, to)
     end
   end
 end
@@ -308,11 +321,8 @@ return function(name)
       if phase ~= "postflight" then values.seen = seenBefore(state, phase)
       elseif values.phase ~= phase then values.seen = K.seenAfter(state) end
       if values.phase ~= phase then values.ids = nil end
-      values.phase, values.bands = phase, true
-      Values.update(phase, state, values)
-      -- Only what the ring and the selector are drawn from: another word of the link builds nothing anew here.
-      local v = values
-      return table.concat({ phase, v.look, v.ring, v.fuelKnown and "f" or "", v.usedPlaces, v.seen.used and "u" or "", v.packKey, v.old and "o" or "" }, "|")
+      values.phase = phase
+      return Values.battery(phase, state, values)
     end
   end
 

@@ -58,8 +58,16 @@ local function inset()
   return 8, 4
 end
 
--- What a build would otherwise work out anew each time. It runs with the list of the readings, which the
--- suite asks for in a pass of its own ahead of the first build, so that the build has less to carry.
+-- The gaps of every form of number. Those of the small ones are worked out as the file of a phase is loaded, the others
+-- with the first key after the start (`prepare`): one pass alone would be near the limit.
+local function cutDigits(h)
+  Digits.cut(h, 3)
+  Digits.cut(h, 4)
+  Digits.cut(h, 4, 2)
+end
+
+-- What a build would otherwise work out anew each time. It runs in a pass ahead of the first build, so that the build has
+-- less to carry: with the first key after the start, later with the list of the readings the suite asks for.
 local function prepare(size)
   if size.cuts then return end
   local ring, left, amp = size.ring, size.left, size.amp
@@ -68,9 +76,8 @@ local function prepare(size)
     left = cutsOf(size, left.x, left.y, left.r, 180, 18, 5),
     amp = cutsOf(size, amp.x, amp.y, amp.r, 135, 27, 10),
   }
-  for _, number in ipairs({ { size.big, 3 }, { size.big, 4 }, { size.big, 4, 2 }, { size.little, 3 }, { size.little, 4 }, { size.little, 4, 2 } }) do
-    Digits.cut(number[1], number[2], number[3])
-  end
+  cutDigits(size.big)
+  cutDigits(size.little)
   Flight.cut(size.flight)
 end
 
@@ -724,6 +731,9 @@ end
 --- the ground and the flight, where the state says which of the two screens stands (see init.lua).
 function Screen.phase(name)
   local M = {}
+  -- The zone is not known here, the screen is: a zone too small for a layout needs none of it.
+  local whole = sizeFor({})
+  if whole and not whole.cuts then cutDigits(whole.little) end
   local after = name == "postflight"
   local kept = after and keptAfter or keptBefore
 
@@ -735,14 +745,19 @@ function Screen.phase(name)
     return (mode == "armed" or mode == "inflight") and "inflight" or "preflight"
   end
 
+  local done
+  local function ahead(size, state)
+    prepare(size)
+    drawAhead(size, state, after and size.flight.one and "flight" or "lines")
+    done = size
+  end
+
   -- Asked once for each load of the theme, and a changed setting loads it anew.
   function M.sources(_, state)
     state = state or {}
     local size = sizeFor({ w = state.zoneW, h = state.zoneH })
-    if size then
-      prepare(size)
-      drawAhead(size, state, after and size.flight.one and "flight" or "lines")
-    end
+    -- After the start the suite has much to do in this pass, and the first build is far off: `renderKey` sees to it then.
+    if size and keptBefore[state] then ahead(size, state) end
     local v = kept[state]
     if v then
       v.spared = nil
@@ -774,7 +789,11 @@ function Screen.phase(name)
 
   function M.renderKey(zone, state)
     local name = (zone.w or 0) .. "x" .. (zone.h or 0) .. FIRST
-    if waiting then return name end
+    if waiting then
+      local size = sizeFor(zone)
+      if size and done ~= size then ahead(size, state) end
+      return name
+    end
     local key = update(zone, state)
     return key == built and name or key
   end
