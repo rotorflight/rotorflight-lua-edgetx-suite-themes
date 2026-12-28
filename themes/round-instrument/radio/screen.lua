@@ -2,7 +2,9 @@
 -- on each side of it, four values under it and, on the large screen, four small ones under those.
 local suite = ...
 local Values = suite.load("values.lua")
+local Status = suite.load("status.lua")
 local PLACES = suite.load("places.lua")
+local OPTIONS = suite.load("options.lua")
 
 local Screen = {}
 
@@ -96,6 +98,22 @@ local function mark(nodes, ox, oy, size, look, percent, withText)
     look.muted, size.small, LEFT)
 end
 
+--- A place of the full screen that opens a view in detail: a button in the ground's own colour under what is drawn there.
+--- Pictures, arcs, lines and texts let a press through, a rectangle does not. `hidden`: a picture covers the frame EdgeTX
+--- draws around a button; elsewhere a line does.
+local function place(nodes, look, x, y, w, h, press, hidden)
+  nodes[#nodes + 1] = { type = "button", x = x, y = y, w = w, h = h, color = look.ground, cornerRadius = 0, press = press }
+  if hidden then return end
+  line(nodes, look.ground, 2, { x, y + 1 }, { x + w - 1, y + 1 }, { x + w - 1, y + h - 1 }, { x + 1, y + h - 1 }, { x + 1, y })
+end
+
+--- The quiet sign of such a place: two thin angles, at its upper left and its lower right corner.
+local function corners(nodes, size, look, x1, y1, x2, y2)
+  local arm = size.corner
+  line(nodes, look.corner, 1, { x1, y1 + arm }, { x1, y1 }, { x1 + arm, y1 })
+  line(nodes, look.corner, 1, { x2, y2 - arm }, { x2, y2 }, { x2 - arm, y2 })
+end
+
 -- The word at the top right. Its form says as much as its colour: a tick for good, an outline for a
 -- warning, a filled badge for what cannot wait.
 local function verdict(nodes, v, x, y, size, look)
@@ -118,12 +136,19 @@ local function verdict(nodes, v, x, y, size, look)
       { ix + floor(17 * s), iy - floor(5 * s) })
     return
   end
+  -- Drawn in lines, which let a press through; the corners are cut, as small as they are.
   local pad = floor(head.line * 0.45)
   local filled = v.level == 3
-  local color = filled and look.badge or look.warning
-  local top = math.max(0, y - 3)
-  nodes[#nodes + 1] = { type = "rectangle", x = x - w - 2 * pad, y = top, w = w + 2 * pad, h = y + head.line + 3 - top,
-    color = color, filled = filled, rounded = 6, thickness = 2, visible = stands }
+  local left, top, foot = x - w - 2 * pad, math.max(0, y - 3), y + head.line + 3
+  if filled then
+    local middle, high = floor((top + foot) / 2), foot - top
+    local function color() return stands() and look.badge or look.ground end
+    line(nodes, color, high, { left + 2, middle }, { x - 2, middle })
+    line(nodes, color, high - 4, { left, middle }, { x, middle })
+  else
+    line(nodes, function() return stands() and look.warning or look.ground end, 2, { left + 4, top + 1 }, { x - 4, top + 1 }, { x - 1, top + 4 },
+      { x - 1, foot - 4 }, { x - 4, foot - 1 }, { left + 4, foot - 1 }, { left + 1, foot - 4 }, { left + 1, top + 4 }, { left + 4, top + 1 })
+  end
   label(nodes, x - w - pad - 4, y, w + 4, text, filled and look.onBadge or look.warning, head.bold, RIGHT)
 end
 
@@ -185,10 +210,25 @@ end
 local function header(nodes, v, state, ox, oy, size, look, ctx)
   local head = size.head
   local x, y = ox + size.margin, oy + head.y
-  if ctx and ctx.action then x = ox + buttons(nodes, v, state, ox, oy, size, look, ctx.action) end
   local taken = v.word and width(v.word, head.bold) + 40 or 0
+  local edge = ox + size.w - size.margin
+  if ctx and ctx.action then
+    x = ox + buttons(nodes, v, state, ox, oy, size, look, ctx.action)
+    -- The word's place opens the status, also while no word stands there.
+    taken = math.max(taken, head.place)
+    place(nodes, look, edge - taken, oy, taken + size.margin, head.placeH, function() ctx.action("openView:detail_status") end)
+    if v.marks then corners(nodes, size, look, edge - taken + 2, oy + 3, ox + size.w - 4, oy + head.placeH - 3) end
+  end
   local arm = v.arm and ARM[v.arm]
   local armWidth = arm and width(arm, head.bold) or 0
+  local w = width("@i18n(theme.tx)@ 88.8 V", size.small)
+  -- The transmitter's own battery, beside the word; amber when it is low. A report of the ESC so long that the arm state
+  -- would run into it takes its place.
+  if v.tx and x + armWidth + 4 <= edge - taken - head.txGap - w then
+    label(nodes, edge - taken - head.txGap - w, oy + head.txY, w, function() return v.tx or "" end,
+      function() return v.txLow and look.warning or look.muted end, size.small, RIGHT)
+    taken = taken + head.txGap + w
+  end
   local room = ox + size.w - size.margin - taken - armWidth - head.gap - x
   local nameWidth = width(v.name, head.font)
   -- A long name gives way: the arm state and the word at the right are worth more.
@@ -200,10 +240,15 @@ local function header(nodes, v, state, ox, oy, size, look, ctx)
   verdict(nodes, v, ox + size.w - size.margin, y, size, look)
 end
 
-local function dial(nodes, v, phase, ox, oy, size, look, text)
+local function dial(nodes, v, phase, ox, oy, size, look, text, action)
   local ring = size.ring
   local x, y = ox + ring.x, oy + ring.y
   local half = floor(ring.picture / 2)
+  if action then
+    local reach = ring.radius
+    place(nodes, look, x - reach, y - reach, 2 * reach, math.min(2 * reach, oy + size.row.ruleY - y + reach),
+      function() action("openView:detail_battery") end, true)
+  end
   nodes[#nodes + 1] = { type = "image", x = x - half, y = y - half, w = ring.picture, h = ring.picture,
     file = suite.dir .. "ring-" .. size.name .. "-" .. look.name .. ".png" }
   -- The ring stands behind the line under it like a disc on a horizon, so no letter lies on its edge.
@@ -220,6 +265,8 @@ local function dial(nodes, v, phase, ox, oy, size, look, text)
       startAngle = 135, endAngle = function() return v.angle end, bgOpacity = 0,
       visible = function() return v.angle > 135 end, color = v.old and look.old or look[v.ring] }
   end
+  -- Inside the ring, where no figure reaches.
+  if action and v.marks then corners(nodes, size, look, x - ring.corner, y - ring.corner, x + ring.corner, y + ring.corner) end
   if v.fuelKnown then
     -- After the flight the figures beside the ring need the room of the per cent.
     local texts = phase ~= "postflight"
@@ -257,6 +304,19 @@ local function dial(nodes, v, phase, ox, oy, size, look, text)
   end
 end
 
+--- The most of `text` that finds room, with an ellipsis where something had to go.
+local function cut(text, room, font)
+  if width(text, font) <= room then return text end
+  local last = #text
+  while last > 0 do
+    last = last - 1
+    -- Not within a letter of more than one byte.
+    local after = text:byte(last + 1)
+    if (after < 128 or after >= 192) and width(text:sub(1, last) .. "...", font) <= room then return text:sub(1, last) .. "..." end
+  end
+  return ""
+end
+
 local ARMING = { ready = "@i18n(theme.ready)@", blocked = "@i18n(theme.blocked)@" }
 
 local function sides(nodes, v, phase, ox, oy, size, look, text)
@@ -272,6 +332,16 @@ local function sides(nodes, v, phase, ox, oy, size, look, text)
 
   if phase == "preflight" then
     left("voltage", "@i18n(app.pages.settings_audio_events.voltage_announce_pack):upper()@" .. v.pack .. ", V")
+    -- Under the pack's voltage the profile it is flown with, and its name. The capacity stands in the ring.
+    local noteY = oy + side.noteY
+    if v.packProfile then
+      local name = "@i18n(theme.battery_profile)@ "
+      if width(name .. v.packProfile, small) > side.packW then name = "@i18n(widgets.dashboard.profile)@ " end
+      label(nodes, x, noteY, width(name, small) + 2, name, look.muted, small, LEFT)
+      label(nodes, x + width(name, small), noteY, 30, v.packProfile, text, small, LEFT)
+      noteY = noteY + side.noteStep
+    end
+    if v.packName then label(nodes, x, noteY, side.packW + 4, cut(v.packName, side.packW, small), text, small, LEFT) end
     if v.arming then
       label(nodes, right, oy + side.labelY, w, "@i18n(theme.arming)@", look.muted, small, RIGHT)
       label(nodes, right, oy + side.wordY, w, ARMING[v.arming], v.arming == "ready" and look.ok or look.warning,
@@ -331,9 +401,37 @@ local function smallLine(nodes, v, ox, y, size, look, entries, color)
   end
 end
 
+-- What stands under the ring opens the telemetry, and the link's own place the link. `at` is the number of that place,
+-- `top` and `bottom` its height; without one the whole width is the telemetry's.
+local function rowPlaces(nodes, v, ox, oy, size, look, action, at, top, bottom)
+  local row = size.row
+  local head, foot, right = oy + row.ruleY + 2, oy + size.h - 1, ox + size.w
+  local function cell(i) return ox + row.x[i] - row.lead, i < 4 and ox + row.x[i + 1] - row.lead or right end
+  place(nodes, look, ox, head, size.w, foot - head, function() action("openView:detail_telemetry") end)
+  local x1, x2 = ox + 3, right - 4
+  if at then
+    local l1, l2 = cell(at)
+    place(nodes, look, l1, top, l2 - l1, bottom - top, function() action("openView:detail_link") end)
+    if v.marks then corners(nodes, size, look, l1 + 2, top + 2, l2 - 4, bottom - 3) end
+    -- The telemetry's sign keeps clear of the link's where that stands at an end of the row.
+    if at == 4 and bottom >= foot then x2 = l1 - 6 elseif at == 1 and top <= head then x1 = l2 + 3 end
+  end
+  if v.marks then corners(nodes, size, look, x1, head + 2, x2, foot - 3) end
+end
+
 -- The four places under the ring and the four small ones: what stands there is the pilot's choice.
-local function rows(nodes, v, ox, oy, size, look, text)
+local function rows(nodes, v, ox, oy, size, look, text, action)
   local row, small = size.row, size.small
+  if action then
+    local at, top, bottom = nil, oy + row.ruleY + 2, oy + (size.foot and size.foot.ruleY or size.h) - 1
+    for i = 1, size.foot and 8 or 4 do
+      if v.places[i] == "link" and v.link ~= nil and not at then
+        at = (i - 1) % 4 + 1
+        if i > 4 then top, bottom = oy + size.foot.ruleY + 2, oy + size.h - 1 end
+      end
+    end
+    rowPlaces(nodes, v, ox, oy, size, look, action, at, top, bottom)
+  end
   local x1, x2 = ox + size.margin, ox + size.w - size.margin
   local function title(id)
     return id == "voltage" and PLACES[id].title .. v.pack or PLACES[id].title
@@ -376,9 +474,11 @@ local function rows(nodes, v, ox, oy, size, look, text)
 end
 
 -- The two lines of small readings under the ring after the flight.
-local function landedFoot(nodes, v, ox, oy, size, look)
+local function landedFoot(nodes, v, ox, oy, size, look, action)
   local lines, foot = size.landed.lines, v.foot
   local at = v.short and lines.short or lines.y
+  -- The lowest link quality stands first in the upper line; its place takes both lines, for a finger.
+  if action then rowPlaces(nodes, v, ox, oy, size, look, action, 1, oy + size.row.ruleY + 2, oy + size.h - 1) end
   line(nodes, look.rule, 1, { ox + size.margin, oy + size.row.ruleY }, { ox + size.w - size.margin, oy + size.row.ruleY })
   -- The second line of the frame, where the screen has the height for it.
   if size.foot and not v.short then
@@ -420,13 +520,39 @@ local function memoryOf(state)
   return MEMORY[#MEMORY]
 end
 
---- What a phase module returns: the readings it needs, the key and the build.
-function Screen.phase(phase)
+-- The pass that begins the flight and loads the flight's own file for it is the dearest there is. The flight screen
+-- stands since the arming by then, drawn by the ground's file, so the new file hands on what stands and the readings
+-- named on the ground; the next key works it out anew. Where calls come far apart it is a good two seconds old.
+local function standing(known, state)
+  local v = known.hand
+  if not v or not v.key or getTime() - v.at >= 300 then return false end
+  -- Not over a link that was away since, and not with other choices than those the readings were named for.
+  if state.rfConnected ~= true or (state.linkSeconds or 0) < Status.FRESH then return false end
+  local now, named = state.themeConfig or OPTIONS, known.places
+  return now.row1 == named.row1 and now.row2 == named.row2 and now.row3 == named.row3 and now.row4 == named.row4
+    and now.small1 == named.small1 and now.small2 == named.small2 and now.small3 == named.small3 and now.small4 == named.small4
+end
+
+--- What a phase module returns: the readings it needs, the key and the build. `ground` is true for the flight screen
+--- of the ground's file.
+function Screen.phase(phase, ground)
   local M = {}
 
   -- Asked once for each load of the theme, and a changed setting loads it anew.
   function M.sources(_, state)
-    return Values.sources(phase, state or {})
+    if not state then return Values.sources(phase, {}) end
+    local known = memoryOf(state)
+    if phase == "inflight" and known.places and standing(known, state) then
+      -- The key behind this load takes it over.
+      known.handing = known.hand
+      return known.flightSources
+    end
+    if phase == "preflight" then
+      -- A saved setting brings a table of its own, so this one stays what it is.
+      known.places, known.flightSources = state.themeConfig or OPTIONS, Values.sources("inflight", state)
+      known.hand, known.handing = nil, nil
+    end
+    return Values.sources(phase, state)
   end
 
   -- The values belong to one widget, and `state` is what is the widget's own. Every widget made
@@ -438,7 +564,14 @@ function Screen.phase(phase)
     if not v then
       if count >= 4 then kept, count = {}, 0 end
       count = count + 1
-      v = { seen = {}, known = memoryOf(state) }
+      local known = memoryOf(state)
+      if phase == "inflight" and not ground and known.handing then
+        v = known.handing
+        v.handed = true
+      else
+        v = { seen = {}, known = known }
+      end
+      if phase == "inflight" then known.hand, known.handing = ground and v or nil, nil end
       kept[state] = v
     end
     return v
@@ -446,6 +579,17 @@ function Screen.phase(phase)
 
   function M.renderKey(zone, state)
     local v = valuesOf(state)
+    if v.handed then
+      v.handed = nil
+      -- The word is judged in every key, in this one too: only what still says the same is handed on.
+      local derived = state.derived or {}
+      local level, matter = Status.judge(state, derived, Values.level(state), v.warn, v.critical, v.known)
+      if v.matter == matter and v.level == (level or 0) then
+        if matter == "link" or matter == "esc_status" then v.word = Values.report(v, matter, state, derived) end
+        return v.key
+      end
+    end
+    v.at = getTime()
     v.key = (zone.w or 0) .. "x" .. (zone.h or 0) .. "|" .. Values.update(phase, state, v)
     return v.key
   end
@@ -465,14 +609,16 @@ function Screen.phase(phase)
     v.short, v.edge = zh < size.h, zx + zw
     local ox, oy = zx + floor((zw - size.w) / 2), zy + (v.short and 0 or floor((zh - size.h) / 2))
     local text = v.old and look.old or look.text
-    dial(nodes, v, phase, ox, oy, size, look, text)
+    -- Full screen is the whole screen, so the short frame has no places to press.
+    local action = ctx and not v.short and ctx.action or nil
+    dial(nodes, v, phase, ox, oy, size, look, text, action)
     header(nodes, v, state, ox, oy, size, look, ctx)
     if phase == "postflight" then
       suite.load("landed.lua").sides(nodes, v, ox, oy, size, look, PEN)
-      landedFoot(nodes, v, ox, oy, size, look)
+      landedFoot(nodes, v, ox, oy, size, look, action)
     else
       sides(nodes, v, phase, ox, oy, size, look, text)
-      rows(nodes, v, ox, oy, size, look, text)
+      rows(nodes, v, ox, oy, size, look, text, action)
     end
     return nodes
   end

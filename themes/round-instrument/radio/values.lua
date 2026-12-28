@@ -52,15 +52,15 @@ end
 --- The readings a phase needs beyond the fixed fields: what its places show, and the sensors that tell a
 --- fixed field at 0 from one never read. The ground's file draws the flight screen as well.
 function Values.sources(phase, state)
-  local list, named = { "temp_esc", "esc_status_live", "esc_status_live_level" }, { temp_esc = true }
+  local list, named = { "temp_esc", "esc_status_live", "esc_status_live_level", "esc_status_live_known" }, { temp_esc = true }
   local function name(source)
     if source and not named[source] then list[#list + 1], named[source] = source, true end
   end
   if phase == "postflight" then
-    name("TPWR") name("*Skp") name("Curr") name("Hspd")
+    name("TPWR") name("*Skp") name("Curr") name("Hspd") name("tx_battery")
     return list
   end
-  name("Hspd") name("Gov")
+  name("Hspd") name("Gov") name("tx_battery")
   local function places(of)
     local ids = chosen(state, of)
     for i = 1, 8 do
@@ -166,24 +166,30 @@ local function linkOf(v, state)
   return lq
 end
 
+--- The pack's voltage. What is left behind a lost main pack is the reserve's, not the pack's.
+local function packVoltage(state)
+  return state.mainPowerLost ~= true and positive(state.voltage) or nil
+end
+
 --- One place under the ring, live.
 local function fill(v, id, state, derived)
   local place, value = PLACES[id], nil
   if id == "profile" or id == "flights" then return end
   if id == "link" then value = linkOf(v, state)
   elseif id == "cell_voltage" then
-    put(v, id, positive(state.voltage) and (tonumber(state.batteryCellCount) or 0) > 0 or nil, v.cell)
+    put(v, id, packVoltage(state) and (tonumber(state.batteryCellCount) or 0) > 0 or nil, v.cell)
     return
+  elseif id == "voltage" then value = packVoltage(state)
   elseif place.source then value = derived[place.source]
   elseif place.sensor then value = read(state[place.field], derived[place.sensor])
   else value = positive(state[place.field]) end
   -- The suite works the power out of current and voltage; without a voltage its 0 is none.
-  if type(value) ~= "number" or id == "watts" and value == 0 and not positive(state.voltage) then value = nil end
+  if type(value) ~= "number" or id == "watts" and value == 0 and not packVoltage(state) then value = nil end
   put(v, id, value, value and figure(v, place, value))
 end
 
 local function common(v, state, derived)
-  local volts = positive(state.voltage)
+  local volts = packVoltage(state)
   put(v, "voltage", volts, volts and format("%.1f", volts))
   v.cell = voltsPerCell(volts, state.batteryCellCount) or "--"
   for i = 1, 8 do
@@ -191,7 +197,7 @@ local function common(v, state, derived)
     if PLACES[id] then fill(v, id, state, derived) end
   end
   local profile, rate = state.profile, state.rateProfile
-  put(v, "profile", profile, profile and format("%d / %s", profile, rate and format("%d", rate) or "-"))
+  put(v, "profile", profile, profile and whole(profile) .. " / " .. (rate and whole(rate) or "-"))
   v.used = consumed(state)
   v.capacity = capacity(state)
 end
@@ -212,50 +218,76 @@ end
 function SCREENS.preflight(v, state, derived)
   common(v, state, derived)
   local flags = derived.armdisableflags
-  if type(flags) ~= "number" then v.arming, v.reasons = nil, ""
+  -- Ready is only what is known to be disarmed.
+  if type(flags) ~= "number" or flags <= 0 and state.armedSeen ~= true then v.arming, v.reasons = nil, ""
   elseif flags > 0 then v.arming, v.reasons = "blocked", reasons(floor(flags), 4)
   else v.arming, v.reasons = "ready", "" end
+  -- The battery profile in use, and the pack picked for this model, unless the question for it is open.
+  local pick = state.batteryPick
+  v.packProfile = positive(state.batteryProfile) and whole(state.batteryProfile) or nil
+  v.packName = pick and pick.pending ~= true and type(pick.selectedName) == "string" and pick.selectedName or nil
 end
 
 -- The screen after the flight has a file of its own, which only that phase loads.
-local TOOLS = { whole = whole, positive = positive, read = read, consumed = consumed, capacity = capacity, clock = clock }
+local TOOLS = { whole = whole, positive = positive, read = read, consumed = consumed, capacity = capacity, clock = clock, packVoltage = packVoltage }
 
 function SCREENS.postflight(v, state, derived)
   v.landed = suite.load("landed.lua").fill(v, state, derived, TOOLS)
 end
 
---- Options as the pilot set them; the critical mark never stands above the warning.
-local function options(state)
-  local config = state.themeConfig or OPTIONS
-  -- Held to the range the settings page shows, so that a value stored outside it means the same here.
-  local function percent(key)
-    return math.max(0, math.min(100, floor((tonumber(config[key]) or OPTIONS[key]) + 0.5)))
-  end
-  local warn, critical = percent("fuel_low"), percent("fuel_crit")
-  local look = config.look
+--- The look the pilot has chosen here, or that of the suite.
+local function lookName(state)
+  local look = (state.themeConfig or OPTIONS).look
   if look ~= "light" and look ~= "dark" then look = state.scheme end
-  return look == "light" and "light" or "dark", warn, critical < warn and critical or warn
+  return look == "light" and "light" or "dark"
+end
+
+--- The battery's level in whole per cent. Without the main pack nobody measures it any more.
+function Values.level(state)
+  if state.fuelTelemetrySeen ~= true or type(state.fuel) ~= "number" or state.mainPowerLost == true then return nil end
+  return floor(state.fuel + 0.5)
+end
+
+--- The two words that say more than what is the matter: the link's figure, which stands under the ring as well, and the
+--- ESC's own report.
+function Values.report(v, matter, state, derived)
+  if matter ~= "link" then return derived.esc_status_live or WORDS.esc_status end
+  local figure = whole(state.lq)
+  if v.link then v.link = figure end
+  return format("%s %s %%", WORDS.link, figure)
 end
 
 function Values.update(phase, state, v)
   local derived = state.derived or {}
-  v.look, v.warn, v.critical = options(state)
+  -- The two marks on the ring are the levels the pilot has set for every theme.
+  v.look, v.warn, v.critical = lookName(state), state.fuelLevels.low, state.fuelLevels.critical
+  v.marks = (state.themeConfig or OPTIONS).marks ~= "off"
   v.heatUnit = state.units and state.units.temperature == "F" and "°F" or "°C"
   v.metreUnit = state.units and state.units.altitude == "ft" and "ft" or "m"
   v.places, v.linkUnit = chosen(state, phase), "%"
   v.flights = positive(state.flights) and whole(state.flights) or nil
-  SCREENS[phase](v, state, derived)
 
-  -- Another helicopter: what the ESC of the last one reported is not asked of it. Until the flight
-  -- controller's name is read the suite hands over the radio's, or "--", and those say nothing.
+  -- Another helicopter: what the ESC of the last one reported is not asked of it. Until the flight controller's name is
+  -- read the suite hands over the radio's, or "--", and those say nothing. So what was reported over the link before is
+  -- kept apart from what has been reported since, and only the first goes with another name.
   local known, craft = v.known, derived.model_name
+  local up = state.rfConnected == true and state.linkSeconds or nil
+  if known.up and (not up or up < known.up) then
+    known.heatBefore, known.faultBefore = known.heat or known.heatBefore, known.fault or known.faultBefore
+    known.heat, known.fault = nil, nil
+  end
+  known.up = up
   if craft and craft ~= known.craft and craft ~= "--" and craft ~= derived.edgetx_model_name then
-    if known.craft then known.heat, known.fault = nil, nil end
+    if known.craft then known.heatBefore, known.faultBefore = nil, nil end
     known.craft = craft
   end
 
+  local tx = state.txBattery
+  v.tx, v.txLow = tx and tx.volts and format("@i18n(theme.tx)@ %.1f V", tx.volts) or nil, tx ~= nil and tx.low == true
+  SCREENS[phase](v, state, derived)
+
   -- The battery in the ring: after the flight the lowest level of it.
-  local live = state.fuelTelemetrySeen == true and type(state.fuel) == "number" and floor(state.fuel + 0.5) or nil
+  local live = Values.level(state)
   local fuel = live
   if phase == "postflight" then
     local record = state.flight and state.flight.last
@@ -289,8 +321,7 @@ function Values.update(phase, state, v)
       if v.seen[place] then v[place] = "--" end
     end
   end
-  if matter == "link" then v.word = format("%s %s %%", WORDS.link, whole(state.lq))
-  elseif matter == "esc_status" then v.word = derived.esc_status_live or WORDS.esc_status
+  if matter == "link" or matter == "esc_status" then v.word = Values.report(v, matter, state, derived)
   elseif matter == "gone" then v.word = "@i18n(widgets.dashboard.urban_disconnected):upper()@"
   elseif matter == "not_full" then v.word = "@i18n(app.pages.settings_audio_events.pack_not_full):upper()@"
   elseif matter == "fuel_critical" and state.armed ~= true then v.word = WORDS.fuel_warn
@@ -312,8 +343,8 @@ function Values.update(phase, state, v)
     mask = mask .. id .. (v[id] and "+" or "-")
   end
   mask = mask .. (v.rpm and "r" or "") .. (v.voltage and "v" or "") .. (v.profile and "p" or "")
-  return table.concat({ phase, v.look, v.warn, v.critical, v.level, tostring(matter), v.ring, v.name,
-    tostring(v.arm), v.cells, tostring(v.capacity), tostring(v.flights), tostring(v.fuelKnown), mask, v.linkUnit, v.heatUnit, v.metreUnit, v.governor and "g" or "",
+  return table.concat({ phase, v.look, v.marks and "m" or "", v.warn, v.critical, v.level, tostring(matter), v.ring, v.name,
+    tostring(v.arm), v.cells, tostring(v.capacity), tostring(v.flights), tostring(v.fuelKnown), mask, v.linkUnit, v.heatUnit, v.metreUnit, v.governor and "g" or "", v.tx and "t" or "", v.packProfile or "", v.packName or "",
     tostring(v.arming), tostring(v.reasons), matter == "esc_status" and v.word or "", v.word and #v.word or 0, v.used and "u" or "", v.landed or "" }, "|")
 end
 

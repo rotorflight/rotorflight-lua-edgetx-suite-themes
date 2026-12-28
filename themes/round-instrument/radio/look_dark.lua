@@ -8,6 +8,7 @@ return {
   old = lcd.RGB(132, 142, 148),
   rule = lcd.RGB(41, 56, 74),
   track = lcd.RGB(41, 52, 66),
+  corner = lcd.RGB(90, 105, 123),
   accent = lcd.RGB(107, 186, 255),
   ok = lcd.RGB(57, 223, 132),
   warning = lcd.RGB(255, 178, 41),

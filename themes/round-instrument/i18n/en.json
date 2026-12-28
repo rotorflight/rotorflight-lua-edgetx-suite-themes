@@ -1,6 +1,7 @@
 {
   "all_ok": "ALL OK",
   "arming": "ARMING",
+  "battery_profile": "BATTERY PROFILE",
   "blocked": "BLOCKED",
   "cell": "CELL",
   "clock": "CLOCK",
@@ -17,6 +18,7 @@
   "low_voltage": "LOW VOLTAGE",
   "lowest": "lowest",
   "no_power": "NO MAIN POWER",
+  "marks": "Frames on tap areas",
   "now": "now",
   "per_cell": "V / cell",
   "place": "Value",
@@ -25,5 +27,6 @@
   "skipped": "SKIPPED",
   "small_place": "Small value",
   "small_places": "Second row (800x480 only)",
-  "total": "TOTAL"
+  "total": "TOTAL",
+  "tx": "TX"
 }

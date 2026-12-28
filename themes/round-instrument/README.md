@@ -9,28 +9,14 @@ Not continuously tested by the Rotorflight team.
 | --- | --- | --- |
 | ![Before the flight](screenshots/preflight.png) | ![In flight](screenshots/inflight.png) | ![After the flight](screenshots/postflight.png) |
 
-## Trying it before suite release 0.4.0
-
-The theme needs the suite's theme contract, and no release of the suite has that yet: `snapshot/0.4.0` is meant to be
-the first. Until it is out the theme takes a suite packed from its `master` at `c2ea02a`, where it was tested, or later; the
-suite's [DEVELOPMENT.md](https://github.com/rotorflight/rotorflight-lua-edgetx-suite/blob/master/DEVELOPMENT.md) says
-how to build that package. Release 0.3.0 shows the *Default* theme in its place. The theme has run in the simulator only,
-not on a real radio yet, so try it on the bench first, with the main blades off.
-
-To put it on the card by hand, from a copy of this repository with a checkout of the suite beside it:
-
-1. `python3 tools/fill_texts.py themes/round-instrument --suite-root ../suite --out ../round-instrument` makes a copy
-   with the texts put in; `../suite` is the suite's folder, and the folder behind `--out` must not exist yet. Add
-   `--language de` for German.
-2. Copy the contents of the new folder to `/SCRIPTS/RFSUITE/user/dashboard/round-instrument/` on the card. A card
-   updated from an older suite can still use the older user folder, see this repository's [README](../../README.md).
-3. On the radio choose *Round Instrument* under *System* → *Settings* → *Dashboard* → *Theme* and save.
+**It needs suite release 0.4.0 or later.** An older release shows the *Default* theme in its place.
 
 ## What it shows
 
 | Screen | Readings |
 | --- | --- |
-| Before the flight | battery, voltage per cell, capacity used; pack voltage; ready to arm, or what blocks arming; BEC voltage, current, ESC temperature, link quality |
+| Header of every screen | model name, arm state, the transmitter's own battery (*TX*, amber when it is low), the word at the top right |
+| Before the flight | battery, voltage per cell, capacity used; pack voltage, battery profile in use and the name of the pack picked for this model; ready to arm, or what blocks arming; BEC voltage, current, ESC temperature, link quality |
 | In flight | battery, voltage per cell, capacity used; headspeed and governor; flight time and profiles; pack voltage, current, ESC temperature, link quality |
 | After the flight | lowest battery level, capacity used, flight time; lowest, highest and present cell voltage, headspeed for each PID profile flown, current, ESC temperature and BEC voltage; voltage sags with their lowest cell voltage; lowest link quality, highest MCU temperature, highest power, transmitter power, skipped frames, number of flights, total time, clock |
 
@@ -52,11 +38,13 @@ nothing can be pressed.
 
 ### The word at the top right
 
-The ring and the word change at the two marks on the ring. The word names the worst there is:
+The ring and the word change at the two marks on the ring, the warning mark and the critical one. They are the battery
+levels you have set for every theme under *Settings* → *Dashboard* → *Theme*, 30 and 15 % as the suite comes. The word
+names the worst there is:
 
 | Word | When |
 | --- | --- |
-| NO MAIN POWER | The main pack is gone while the flight controller still answers. |
+| NO MAIN POWER | The main pack is gone while the flight controller still answers. What is live of the battery's level and voltage is not shown then. |
 | LAND NOW | Armed, and the battery is at the critical mark or below. |
 | BATTERY | The battery is at the warning mark or below; on the ground at the critical mark too. |
 | LOW VOLTAGE | The pack is at the flight controller's minimum cell voltage or below. |
@@ -70,7 +58,7 @@ where it is sent, and before the flight for arming; and it says that the ESC rep
 as it reports any. It stands there only while each of them has been read and is good. If the battery level, the
 voltage or the link has not been read, or cannot be judged, *ALL OK* does not stand there; nor once a temperature or a
 report of the ESC that was there is missing. The theme goes by what the suite hands it: an ESC that has stopped can
-keep its last figure there, or count as one without a report. After the flight it is not shown.
+keep its last figure there. After the flight it is not shown.
 
 ## Settings
 
@@ -79,8 +67,7 @@ The settings have three pages. As it comes the theme shows the design, so there 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | **Look:** Colour scheme | As the suite, Dark, Light | As the suite | The colours and the picture of the ring. *As the suite* follows *Settings* → *General* → *Appearance*. |
-| Battery yellow at | 0 to 100 % | 25 % | The first mark on the ring: from here on the ring is amber. |
-| Battery red at | 0 to 100 % | 10 % | The second mark: from here on the ring is red. It never stands above the first. |
+| Frames on tap areas | On, Off | On | Two thin angles at each place that opens a page in full screen, see below. Off takes the angles away, not the presses. |
 | **Value Rows:** Value 1 to 4 | the values below, or off | pack voltage, current, ESC temperature, link | The four values under the ring. |
 | Small value 1 to 4 | the values below, or off | BEC voltage, throttle, RSSI, transmitter power | The second row, on the 800x480 screen only. |
 | **Keys** | nothing, quick menu, main menu, flight log, leave full screen | nothing | What PAGE, MDL, SYS and TELE do in full screen, where the suite's own Keys page leaves a key to the theme. |
@@ -92,7 +79,7 @@ transmitter link quality (TQ), RSNR.
 A place shows the same value before and in flight, with two exceptions on the ground. The pack voltage stands large
 on the left there, so its place shows the BEC voltage, and a second BEC voltage gives way to the profiles; and the
 throttle gives way to the number of flights. The screen after the flight is the same for everybody; only the altitude takes
-the place of the highest power where it has been chosen.
+the place of the highest power where it has been chosen and recorded.
 
 ## Good to know
 
@@ -103,9 +90,15 @@ the place of the highest power where it has been chosen.
   level to judge it by.
 - While the link is gone in flight the suite shows its own waiting screen in place of any theme.
 - Right after a new connection the suite still holds the last voltage and link quality of the one before
-  until new ones arrive, so for that moment ALL OK can rest on them. A headspeed or a current of the
+  until new ones arrive. So ALL OK waits until the link has been up for 5 seconds; a reading that takes longer is
+  not noticed. A headspeed or a current of the
   helicopter before stays as long as the new one sends none.
 - Temperatures and the altitude are shown in the units chosen under *Settings* → *Localization*.
+- **In full screen four places open a page of the suite with more on the subject:** the ring opens the battery, the
+  link's value the link, the word at the top right the status, also while no word stands there, and the values under
+  the ring the telemetry. After the flight the first column opens the link; where you have chosen the link twice, the
+  first of the two does. Two thin angles mark each place, unless you have switched them off. The pages only show, so
+  they open while the model is armed too.
 - In full screen two buttons stand at the top left. The first opens the quick menu. The second opens the
   suite's tool, which works only while the model is disarmed: while it is armed the button is grey and a press
   does nothing. A short press on RTN leaves full screen. The keys can do the same, see *Keys* under *Settings*.

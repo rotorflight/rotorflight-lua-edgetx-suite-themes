@@ -46,19 +46,19 @@ function Landed.fill(v, state, derived, tools)
     key[#key + 1] = title .. block.low .. "/" .. block.high
   end
 
-  local lowest, highest = positive(record.minVoltage), positive(record.maxVoltage)
+  local lowest, highest, voltage = positive(record.minVoltage), positive(record.maxVoltage), tools.packVoltage(state)
   -- A nitro (the governor's mode 4) has no flight battery: the voltage is the receiver pack's, and stands in
   -- the ring.
   local nitro = state.governorMode == 4
   if nitro then
     v.now_cell = ""
     -- With a level in the ring it stands beside it.
-    if record.minFuel then pair(left, "now_cell", "@i18n(widgets.dashboard.fields.voltage_title)@", "V", lowest, highest, one, positive(state.voltage)) end
+    if record.minFuel then pair(left, "now_cell", "@i18n(widgets.dashboard.fields.voltage_title)@", "V", lowest, highest, one, voltage) end
   elseif cells > 0 then
     pair(left, "now_cell", "@i18n(theme.cell)@ " .. cells .. "S", "V", lowest and lowest / cells,
-      highest and highest / cells, two, live > 0 and positive(state.voltage) and state.voltage / live or nil)
+      highest and highest / cells, two, live > 0 and voltage and voltage / live or nil)
   else
-    pair(left, "now_cell", "@i18n(widgets.dashboard.fields.voltage_title)@", "V", lowest, highest, one, positive(state.voltage))
+    pair(left, "now_cell", "@i18n(widgets.dashboard.fields.voltage_title)@", "V", lowest, highest, one, voltage)
   end
 
   -- The headspeed by PID profile, only of those flown; where no profile was booked, of the whole flight.

@@ -1,6 +1,7 @@
 {
   "all_ok": "ALLES OK",
   "arming": "ARMING",
+  "battery_profile": "AKKUPROFIL",
   "blocked": "GESPERRT",
   "cell": "ZELLE",
   "clock": "UHR",
@@ -14,9 +15,10 @@
   "link": "LINK",
   "link_lost": "LINK VERLOREN",
   "look_suite": "Wie die Suite",
-  "low_voltage": "SPANNUNG TIEF",
+  "low_voltage": "UNTERSPANNUNG",
   "lowest": "niedrigster Wert",
   "no_power": "HAUPTSTROM WEG",
+  "marks": "Rahmen um Tippflächen",
   "now": "jetzt",
   "per_cell": "V / Zelle",
   "place": "Wert",
@@ -25,5 +27,6 @@
   "skipped": "AUSFÄLLE",
   "small_place": "Kleiner Wert",
   "small_places": "Zweite Zeile (nur 800x480)",
-  "total": "GESAMT"
+  "total": "GESAMT",
+  "tx": "TX"
 }

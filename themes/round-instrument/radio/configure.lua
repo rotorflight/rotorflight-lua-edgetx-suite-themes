@@ -1,5 +1,5 @@
--- The settings, on three pages: the look with the two marks on the ring, the values under the ring, and
--- the keys in full screen, which are the suite's own page.
+-- The settings, on three pages: the look, the values under the ring, and the keys in full screen, which
+-- are the suite's own page.
 local suite = ...
 local OPTIONS = suite.load("options.lua")
 
@@ -39,11 +39,6 @@ local function known(list, value, standard)
   return standard
 end
 
-local function percent(options, key)
-  local value = tonumber(options[key]) or OPTIONS[key]
-  return math.max(0, math.min(100, math.floor(value + 0.5)))
-end
-
 return function(ctx)
   local pages = ctx.phasePages({}, OPTIONS)
   local M = { offlineEdit = true }
@@ -71,20 +66,8 @@ return function(ctx)
       header("@i18n(app.pages.settings_dashboard_settings.urban_page_look)@")
       y = y + controls.appendComboSelect(children, x, y, w, "@i18n(app.pages.settings_dashboard_settings.urban_scheme)@",
         LOOKS, known(LOOKS, options.look, OPTIONS.look), function(value) options.look = value end)
-      -- The red mark never stands above the yellow one: moving either holds them in order.
-      y = y + controls.appendNumberField(children, x, y, w, "@i18n(app.pages.settings_dashboard_settings.urban_fuel_low)@", {
-        min = 0, max = 100, suffix = " %",
-        get = function() return percent(options, "fuel_low") end,
-        set = function(value)
-          options.fuel_low = value
-          options.fuel_crit = math.min(percent(options, "fuel_crit"), value)
-        end,
-      })
-      y = y + controls.appendNumberField(children, x, y, w, "@i18n(app.pages.settings_dashboard_settings.urban_fuel_crit)@", {
-        min = 0, max = 100, suffix = " %",
-        get = function() return math.min(percent(options, "fuel_crit"), percent(options, "fuel_low")) end,
-        set = function(value) options.fuel_crit = math.min(value, percent(options, "fuel_low")) end,
-      })
+      y = y + controls.appendRadioSwitch(children, x, y, w, "@i18n(theme.marks)@", function() return options.marks ~= "off" end,
+        function(on) options.marks = on and "on" or "off" end)
     end
     if only ~= "look" then
       header("@i18n(app.pages.settings_dashboard_settings.urban_page_rows)@")
@@ -100,8 +83,7 @@ return function(ctx)
     local options, values = at.options.load(OPTIONS), {}
     for key, standard in pairs(OPTIONS) do values[key] = known(PLACES, options[key], standard) end
     values.look = known(LOOKS, options.look, OPTIONS.look)
-    values.fuel_low = percent(options, "fuel_low")
-    values.fuel_crit = math.min(percent(options, "fuel_crit"), values.fuel_low)
+    values.marks = options.marks == "off" and "off" or "on"
     return at.options.save(values)
   end
 
