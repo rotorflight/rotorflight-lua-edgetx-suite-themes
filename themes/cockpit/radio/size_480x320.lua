@@ -8,6 +8,7 @@ return {
     { { 206, 292 }, { 296, 292 }, { 317, 256 }, { 468, 256 } },
   },
   ring = { x = 86, y = 122, r = 68 },
+  selector = { base = 180, pitch = 14, side = 13, tall = 18, spec = 196, name = 104, room = 100 },
   used = { right = 117, y = 84, unit = 120, back = 2 }, fuel = { right = 119, y = 113, unit = 122 },
   left = { x = 68, y = 274, r = 46, needle = 36, text = 60, figures = { 0, 50, 100 },
     label = 8, right = 90, digits = 286, unit = 94 },
@@ -20,7 +21,7 @@ return {
   image = { x = 326, y = 130, w = 142, h = 118 }, picture = "480",
   foot = { x = 330, right = 468, base = 274, step = 18 },
   message = { x = 186, y = 234, w = 116, h = 38 },
-  mark = 9, press = { battery = { 9, 47, 155, 156 }, link = { 182, 24, 134, 46, 33 }, rows = { 182, 128, 136, 98 }, status = { 182, 231, 124, 44 } },
+  mark = 9, press = { battery = { 9, 47, 155, 156 }, link = { 182, 24, 134, 46, 33 }, rows = { 182, 128, 136, 99 }, status = { 182, 231, 124, 44 } },
   -- The page with the figures of the last flight (`flight.lua`): `button` opens it and closes it again.
   flight = { w = 220, column = 38, bar = 6, gap = 2, drop = 5, first = 18, step = 32, line = 18, button = 443,
     lines = {

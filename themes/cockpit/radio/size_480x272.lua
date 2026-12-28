@@ -9,6 +9,8 @@ return {
   },
   -- `inner`: how far the gaps reach into the ring; five places of the used capacity come close to it here.
   ring = { x = 82, y = 104, r = 60, inner = 1 },
+  -- `above`: here the cells and the capacity find room only in the ring, before the flight.
+  selector = { base = 163, pitch = 14, side = 13, tall = 18, above = 73, name = 90, room = 88 },
   used = { right = 107, y = 72, unit = 110, back = 3 }, fuel = { right = 110, y = 98, unit = 112 },
   left = { x = 62, y = 230, r = 38, needle = 30, text = 51, figures = { 0, 100 },
     label = 8, right = 86, digits = 242, unit = 90 },
@@ -21,7 +23,7 @@ return {
   image = { x = 326, y = 110, w = 142, h = 98 }, picture = "480",
   foot = { x = 330, right = 468, base = 230, step = 16 },
   message = { x = 186, y = 194, w = 116, h = 38 },
-  mark = 8, press = { battery = { 12, 39, 140, 129 }, link = { 182, 22, 134, 33, 29 }, rows = { 182, 98, 136, 88 }, status = { 182, 191, 124, 44 } },
+  mark = 8, press = { battery = { 12, 39, 140, 129 }, link = { 182, 22, 134, 33, 29 }, rows = { 182, 97, 136, 92 }, status = { 182, 193, 124, 42 } },
   flight = { w = 220, column = 38, bar = 5, gap = 2, drop = 4, first = 16, step = 28, line = 16, button = 444,
     lines = {
       { { 122, 27 }, { 158, 27 }, { 200, 27 }, { 468, 27 } },

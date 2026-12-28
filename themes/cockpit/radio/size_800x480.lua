@@ -10,6 +10,9 @@ return {
     { { 336, 436 }, { 494, 436 }, { 524, 384 }, { 776, 384 } },
   },
   ring = { x = 146, y = 196, r = 110 },
+  -- The battery profiles in the opening of the ring: their line, the distance from one to the next, the box of the one in use, the
+  -- line of the cells and the capacity, and the pack's name with its room.
+  selector = { base = 278, pitch = 22, side = 20, tall = 24, spec = 299, name = 166, room = 160 },
   used = { right = 194, y = 138, unit = 200 }, fuel = { right = 194, y = 194, unit = 200 },
   left = { x = 118, y = 414, r = 76, needle = 62, text = 96, figures = { 0, 20, 40, 60, 80, 100 },
     label = 24, right = 138, digits = 430, unit = 144 },

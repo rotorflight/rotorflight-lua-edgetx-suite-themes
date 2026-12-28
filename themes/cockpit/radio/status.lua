@@ -6,23 +6,25 @@
 -- to have been read and be good; while one is missing the answer is nothing at all.
 --
 -- The limits are not the theme's own: the ESC temperature and the link take the levels of the
--- pilot's announcements (`state.alerts`), the voltage the flight controller's minimum cell voltage,
--- which the suite hands over as `v_min` for the whole pack. Only the marks of the ring are settings.
+-- pilot's announcements (`state.alerts`), the voltage the flight controller's minimum cell voltage, the battery
+-- the levels set for all themes.
 local Status = {}
 
 Status.OK, Status.WARNING, Status.CRITICAL = 1, 2, 3
 
--- The pack at its minimum voltage, or nil while nobody can say. Until the flight controller's battery
--- settings are read the suite puts a usual figure there, which is a guess; and 18 V stands there before
--- the pack's cells are known, so the figure has to fit the number of cells.
+-- The pack at its minimum voltage, or nil while nobody can say. The limit is the flight controller's own, in hundredths
+-- of a volt for a cell. `v_min` of the suite is not asked first: it can stay a usual figure from before these settings were
+-- read. It stands in where the flight controller sent none, and then has to fit the number of cells.
 function Status.lowestVoltage(state)
-  if type(state.battery_config) ~= "table" then return nil end
+  local config = state.battery_config
+  if type(config) ~= "table" then return nil end
   local cells = tonumber(state.batteryCellCount) or 0
-  local lowest = state.themeConfig and tonumber(state.themeConfig.v_min)
-  if cells < 1 or not lowest then return nil end
-  local cell = lowest / cells
-  if cell < 2 or cell > 4.4 then return nil end
-  return lowest
+  if cells < 1 then return nil end
+  local cell = tonumber(config.vbatmincellvoltage)
+  -- Divided last, as the suite's record of the flight does it: the other way round 6 x 3.30 V is a hair under 19.8.
+  if cell then return cell >= 100 and cell <= 500 and cell * cells / 100 or nil end
+  local lowest = state.themeConfig and tonumber(state.themeConfig.v_min) or 0
+  return lowest / cells >= 2 and lowest / cells <= 4.4 and lowest or nil
 end
 
 --- The worst there is to say, as a level and the name of the matter; nil where nothing can be said.

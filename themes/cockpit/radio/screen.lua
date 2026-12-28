@@ -245,6 +245,13 @@ local function utf8End(text)
   return last - 1
 end
 
+-- A text wider than its box would go on in a second line, so a name is cut to its room, letter by letter.
+local function fitted(name, font, room)
+  if width(name, font) <= room then return name end
+  while #name > 1 and width(name .. "..", font) > room do name = string.sub(name, 1, utf8End(name)) end
+  return name .. ".."
+end
+
 --- A small place: its title at the left edge, the value and its unit at the right one.
 local function field(P, key, x, right, base, after)
   local v, look, font = P.v, P.look, P.size.small
@@ -259,15 +266,8 @@ local function field(P, key, x, right, base, after)
     right = right - width(unit, P.size.small) - 2 - width(" ", P.size.small)
   end
   local t = v.t
-  -- A long name is cut to its room, since a text wider than its box would go on in a second line. It is in the
-  -- key, so another one builds the screen anew.
-  if id == "model" then
-    local room, name = right - x - width(title, font) - 8, v.t[key] or "--"
-    if width(name, font) > room then
-      while #name > 1 and width(name .. "..", font) > room do name = string.sub(name, 1, utf8End(name)) end
-      t = { [key] = name .. ".." }
-    end
-  end
+  -- The name is in the key, so another one builds the screen anew.
+  if id == "model" then t = { [key] = fitted(v.t[key] or "--", font, right - x - width(title, font) - 8) } end
   P.text(x, base, function() return t[key] or "--" end, P.figure, right)
 end
 
@@ -443,6 +443,37 @@ local function battery(P, size, look, v, after)
   end
 end
 
+-- The battery profiles as a selector in the opening of the ring: six places, a number for each profile that is set up, a
+-- dot for each that is not, and the one in use lit. The cells and the capacity stand below it, or above the level where the
+-- screen has no room there; the pack's name in the ring, until the used capacity takes that place. In flight all of it is grey.
+local function selector(P, size, look, v)
+  if not v.packs then return end
+  local s, font, flying = size.selector, size.small, v.phase == "inflight"
+  local cx, base, side = size.ring.x, s.base, s.side
+  local other, lit = flying and look.dim or look.muted, v.old and look.old or flying and look.muted or look.accent
+  for i = 1, 6 do
+    local x, on = cx + (2 * i - 7) * s.pitch // 2, i == v.pack
+    if on then
+      P.nodes[#P.nodes + 1] = { type = "rectangle", x = x - side // 2 - P.x, y = base - size.ascent - 1 - P.y, w = side, h = s.tall, color = lit, filled = true, rounded = 3 }
+    end
+    if on or string.find(v.packs, i, 1, true) then
+      P.text(x - width(tostring(i), font) // 2, base, tostring(i), on and look.ground or other)
+    else
+      local at = base - size.ascent // 3 - P.y
+      P.line(other, 3, { { x - 2 - P.x, at }, { x + 2 - P.x, at } })
+    end
+  end
+  local spec = v.packCells .. (v.packCells ~= "" and v.packSize ~= "" and "  " or "") .. v.packSize
+  if not s.above and v.packSize ~= "" then spec = spec .. " mAh" end
+  if spec ~= "" and not (s.above and (flying or v.seen.used)) then
+    P.text(cx - width(spec, font) // 2, s.above or s.spec, spec, look.muted)
+  end
+  if v.packName ~= "" then
+    local name = fitted(v.packName, font, s.room)
+    P.text(cx - width(name, font) // 2, s.name, name, P.figure)
+  end
+end
+
 local function instruments(P, size, look, v, after)
   local a, font = size.left, size.small
   local line = a.digits + size.little
@@ -490,7 +521,7 @@ local function middle(P, size, look, v, after, ctx)
     if after then P.text(rpm.tag[1], rpm.tag[2], TAGS.max, look.muted) end
   end
   pressable(P, size, look, v, ctx, "rows", "openView:detail_telemetry")
-  local drawn, rules = false, {}
+  local drawn, rules, units = false, {}, {}
   for i = 1, 3 do
     local key = "row" .. i
     local place = PLACES[v.ids[key]]
@@ -502,12 +533,15 @@ local function middle(P, size, look, v, after, ctx)
       drawn = true
       P.text(rows.x, y + size.little, place.title, look.muted)
       if after and place.tag then P.text(rows.x, y + size.little - size.ascent - 1, TAGS[place.tag], look.muted) end
-      P.number(key, rows.right, y, size.little, place.digits, { mark = place.point, unit = { rows.unit, unitOf(v, place) } })
+      P.number(key, rows.right, y, size.little, place.digits, { mark = place.point })
+      units[y + size.little] = unitOf(v, place)
     else
       drawn = false
     end
   end
   P.into()
+  -- Over the place and not in it: a long unit as dBm reaches over its edge, where it would be cut off.
+  for base, unit in pairs(units) do P.text(rows.unit, base, unit, look.muted) end
   -- After the numbers, whose boxes reach under them on the small screens.
   for _, y in ipairs(rules) do P.line(look.rule, 2, { { rows.x, y }, { rows.to, y } }) end
 end
@@ -614,7 +648,7 @@ end
 -- The values belong to one widget, and `state` is what is the widget's own. They stay with this file and not with
 -- the module of a phase, which the suite makes anew when the flight begins: a place that was there on the ground is
 -- still there then, with a dash if its reading is late. Every widget made anew brings a new `state`, so the oldest of
--- more than four goes.
+-- more than four goes from here. The module of a widget that stands holds on to its own, which its screen reads.
 local keptBefore, keptAfter = { order = {} }, { order = {} }
 
 --- What a phase module returns: the readings it needs, the key and the build. `name` is "postflight", or nil for
@@ -658,7 +692,9 @@ function Screen.phase(name)
     return Values.sources(name or "preflight", state, v and v.spared)
   end
 
+  local mine, whose
   local function valuesOf(state)
+    if whose == state then return mine end
     local v = kept[state]
     if not v then
       if #kept.order >= 4 then kept[table.remove(kept.order, 1)] = nil end
@@ -666,6 +702,7 @@ function Screen.phase(name)
       v = { seen = {}, known = {}, heard = {}, n = {}, t = {} }
       kept[state] = v
     end
+    mine, whose = v, state
     return v
   end
 
@@ -723,15 +760,17 @@ function Screen.phase(name)
     local one = after and size.flight.one
     pressable(P, size, look, v, ctx, "battery", "openView:detail_battery")
     battery(P, size, look, v, after)
+    selector(P, size, look, v)
     P.into()
     P.cuts("ring")
     -- Behind the battery, whose place begins right under the buttons.
     strip(P, size, look, v, ctx, after)
+    -- Ahead of the rows, so that a long unit there stands over the picture and not under it.
+    right(P, size, look, v, v.phase)
     middle(P, size, look, v, after, ctx)
     if one then reached(P, size, look, v, ctx) end
     message(P, size, look, v, one, ctx)
     P.into()
-    right(P, size, look, v, v.phase)
     -- Last, since the dial of the current and the angled lines reach over the edges of the places above. Arcs and lines let
     -- a press through.
     instruments(P, size, look, v, after)

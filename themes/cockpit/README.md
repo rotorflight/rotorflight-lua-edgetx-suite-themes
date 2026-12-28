@@ -13,17 +13,19 @@ Not continuously tested by the Rotorflight team.
 
 | Screen | Readings |
 | --- | --- |
-| Before the flight | battery and capacity used; ready to arm, or what blocks arming; throttle, current, headspeed; pack, cell and BEC voltage; link; ESC temperature; model, flights, total flight time |
-| In flight | battery and capacity used; flight time; headspeed and governor; throttle and current; pack, cell and BEC voltage; link; ESC temperature, highest current; model, flights, total flight time |
+| Before the flight | battery, its profile, cells, capacity and pack, capacity used; ready to arm, or what blocks arming; throttle, current, headspeed; pack, cell and BEC voltage; link; ESC temperature; model, flights, total flight time |
+| In flight | battery, its profile and capacity used; flight time; headspeed and governor; throttle and current; pack, cell and BEC voltage; link; ESC temperature, highest current; model, flights, total flight time |
 | After the flight | lowest battery level and capacity used; flight time; lowest link quality; highest current; and as bands with the figure now, the least and the most: headspeed for each profile flown, current, voltage per cell, BEC voltage, ESC temperature; voltage sags with the lowest cell voltage, highest temperature of the flight controller and power, transmitter power, skipped frames; model, flights, total flight time |
 
-The profiles and the transmitter's own battery stand at the top on every screen, the signal strength before and in the flight. The
-transmitter's battery turns amber when it is low, at the warning set on the radio. The flight screen appears as soon as the model is armed.
+The PID and the rate profile stand at the top of these screens, the signal strength before and in the flight, and at the right end the
+transmitter's own battery, amber from about the battery warning set on the radio on down. The flight screen appears as soon as the model
+is armed.
 
 ### After the flight
 
 A band is a scale of blocks, lit from the least to the most of the flight, with a mark at the figure now. A
-reading the flight has no figure for has no band, so there is one for each profile (P1 to P3) that was flown.
+reading the flight has no figure for has no band, so there is one for each profile (P1 to P3) the suite has a headspeed of.
+The capacity used is the highest count of this flight; after a second flight with the same pack the first one can be in it.
 The voltage per cell takes the number of cells the pack had at the disarm. A voltage sag is counted when the pack
 goes down to the flight controller's minimum cell voltage or below, and anew once it has recovered. With a sag the
 least voltage per cell is red.
@@ -55,6 +57,14 @@ It stands there only when something is wrong, and names the worst there is:
 The ring and the figure in it turn amber and red at the levels set for all themes under *Settings* → *Dashboard* → *Theme*, *Battery
 yellow at* and *Battery red at*.
 
+### The battery profiles
+
+Under the ring stand the battery profiles of the flight controller like the places of a selector, before and in the flight:
+a number for each one with a capacity, a dot for the others, and the one in use lit. Below them are the number of cells and
+the capacity in use. All of it stands there as soon as the profile in use and the battery settings have been read. Before the
+flight the name of the pack you picked stands in the ring, until the used capacity takes that place. On 480x272 the cells and
+the capacity stand in the ring as well, only before the flight, and give way to the used capacity too.
+
 ### In full screen
 
 Two buttons stand at the top left: the first opens the quick menu, the second the suite's tool. The tool opens only while the model is
@@ -67,7 +77,8 @@ disarmed, so its button is grey while it is armed. Four places open a page of th
 | the rows under the headspeed, on 800x480 after the flight the bands at the left | the telemetry |
 | the place of the message under the rows | the status |
 
-Two thin angles mark each of them; the setting *Frames on tap areas* takes the angles away, the places stay. What the keys do is set on the
+They are there on the screens of the ground, of the flight and after it, not on the page with the bands. Two thin angles mark each of them;
+the setting *Frames on tap areas* takes the angles away, the places stay. What the keys do is set on the
 settings page *Keys*; a short press on RTN leaves full screen.
 
 ## Settings
@@ -84,7 +95,7 @@ settings page *Keys*; a short press on RTN leaves full screen.
 
 ## Good to know
 
-- **It needs the suite 0.4.0 or later.** An older suite cannot show the theme and shows its *Default* theme instead.
+- **It needs the suite 0.4.0 or later.** 0.3.0 and older cannot load it and show their *Default* theme instead.
 - **On the card by hand:** the texts have to be put in first, then the theme goes into the folder
   `/SCRIPTS/RFSUITE/user/dashboard/cockpit/`. A card updated from an older suite may still use its old user folder.
   [By hand](../../README.md#by-hand) has the steps, and the start of that page says which folder counts.
@@ -99,7 +110,7 @@ settings page *Keys*; a short press on RTN leaves full screen.
 - From 100 minutes on the flight time is in hours and minutes, and says so.
 - Temperatures and heights are shown in the units chosen under *Settings* → *Localization*.
 - A widget too small for the cockpit shows the battery as a figure over a bar, with the headspeed and the
-  flight time beside it where they fit.
+  flight time beside it where they fit, or a warning in their place.
 
 ## Origin of the pictures
 

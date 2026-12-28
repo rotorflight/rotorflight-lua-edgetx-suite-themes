@@ -105,7 +105,23 @@ local function capacity(state)
   if type(config) ~= "table" then return nil end
   local profile = tonumber(state.batteryProfile)
   local mah = profile and tonumber(config["batteryCapacity_" .. floor(profile - 1)]) or nil
-  return positive(mah or tonumber(config.batteryCapacity))
+  return positive(mah) or positive(tonumber(config.batteryCapacity))
+end
+
+-- The flight controller's battery profiles for the selector under the ring: the ones with a capacity and the one in use, as
+-- a text of their numbers. The words beside it are the cells and the capacity in use, and before the flight the pack picked.
+local function profiles(v, state, phase, size)
+  local active, config = tonumber(state.batteryProfile), state.battery_config
+  if phase == "postflight" or not active or type(config) ~= "table" then v.packs = nil return "" end
+  local list = ""
+  for i = 1, 6 do
+    if i == active or positive(tonumber(config["batteryCapacity_" .. (i - 1)])) then list = list .. i end
+  end
+  local cells, name = state.batteryCellCount or 0, ""
+  if phase == "preflight" and v.seen.used ~= true and state.batteryPick then name = state.batteryPick.selectedName or "" end
+  v.packs, v.pack, v.packName = list, active, name
+  v.packCells, v.packSize = cells > 0 and floor(cells) .. "S" or "", size and floor(size) .. "" or ""
+  return list .. "/" .. active .. "/" .. v.packCells .. "/" .. v.packSize .. "/" .. name
 end
 
 local function perCell(volts, cells)
@@ -181,8 +197,10 @@ local function seenOr(v, key, value)
   return v.seen[key] == true
 end
 
+local LEVELS = { low = 30, critical = 15 }
 local function options(state)
-  local config, levels = state.themeConfig or OPTIONS, state.fuelLevels
+  -- A suite built between 0.3.0 and 0.4.0 can load the theme and hand over no levels: the suite's own standard then.
+  local config, levels = state.themeConfig or OPTIONS, state.fuelLevels or LEVELS
   local look = config.look
   if look ~= "light" and look ~= "dark" then look = state.scheme end
   local scale = tonumber(config.scale) == 150 and 150 or 300
@@ -368,8 +386,9 @@ function Values.update(phase, state, v)
     v.time = phase ~= "preflight" and format(v.hours and "%d:%02d h" or "%02d:%02d", floor(n.time / 100), n.time % 100) or nil
   end
 
+  local used = seenOr(v, "used", n.used) and "u" or ""
   return table.concat({ phase, v.look, v.warn, v.critical, v.scale, v.level, tostring(matter), v.ring, v.linkColor, v.linkKnown and "l" or "",
-    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.txKnown and #v.tx or "", v.usedPlaces, seenOr(v, "used", n.used) and "u" or "", v.hours and "h" or "",
+    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.txKnown and #v.tx or "", v.usedPlaces, used, profiles(v, state, phase, size), v.hours and "h" or "",
     tostring(v.arm), #v.title, v.governor and #v.governor or 0, v.profile and #v.profile or 0, v.heatUnit, v.metreUnit,
     tostring(v.arming), tostring(v.reasons), derived.model_name or "", matter == "esc_status" and v.word or "", v.word and #v.word or 0, v.compact and "c" or "" }, "|")
 end
