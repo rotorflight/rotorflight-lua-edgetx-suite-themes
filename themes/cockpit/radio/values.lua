@@ -34,6 +34,9 @@ local NONE = {}
 -- The sensors behind the fixed fields that every screen of the ground and the flight shows.
 local FIELDS = { "Hspd", "Gov", "Curr", "Thr%" }
 
+-- The values that tell of the link itself: without one they say nothing any more.
+local OF_LINK = { link = true, rssi = true, rsnr = true, tq = true, tx_power = true }
+
 local SMALL = { "info1", "info2", "line1", "line2", "line3", "top" }
 
 -- What stands in each place, by the pilot's choice; a name nobody knows is the standard. After the flight
@@ -304,6 +307,8 @@ function Values.update(phase, state, v)
   -- since the pack may be changed on the ground.
   local live = state.fuelTelemetrySeen == true and type(state.fuel) == "number" and state.mainPowerLost ~= true
     and floor(state.fuel + 0.5) or nil
+  -- Without a link the level itself can be 0: the one from before the loss stands, in grey.
+  if state.linkLostSeconds ~= nil then live = state.fuelBeforeLoss and floor(state.fuelBeforeLoss + 0.5) or nil end
   local fuel = live
   if after then
     fuel = record.minFuel and floor(record.minFuel + 0.5) or nil
@@ -353,7 +358,10 @@ function Values.update(phase, state, v)
     v.blocks = 0
     for _, key in ipairs(SMALL) do
       local id = ids[key]
-      if id == "link" or id == "rssi" or id == "rsnr" or id == "tq" or id == "tx_power" then t[key] = "--" end
+      if OF_LINK[id] then t[key] = "--" end
+    end
+    for i = 1, 3 do
+      if OF_LINK[ids["row" .. i]] then n["row" .. i] = nil end
     end
   end
   if matter == "link" then v.word = format("%s %s %%", WORDS.link, whole(state.lq))

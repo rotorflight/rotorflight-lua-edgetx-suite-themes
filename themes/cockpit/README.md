@@ -44,8 +44,8 @@ It stands there only when something is wrong, and names the worst there is:
 
 | Message | When |
 | --- | --- |
-| LINK LOST | The link to the helicopter is gone. |
-| NO MAIN POWER | The main pack is gone while the flight controller still answers. Battery level and pack voltage are dashes then. |
+| LINK LOST with a time | The link to the helicopter is gone, and for how long. |
+| NO MAIN POWER | The main pack is gone while the flight controller still answers. Battery level and pack voltage are dashes then. A lost link goes before it: the level is the last one from before then. |
 | LAND NOW | Armed, and the battery is at the red level or below. |
 | BATTERY LOW | Before and in the flight: the battery is at the yellow level or below; on the ground at the red one too. |
 | LOW VOLTAGE | The pack is at the flight controller's minimum cell voltage or below. |
@@ -109,7 +109,10 @@ settings page *Keys*; a short press on RTN leaves full screen.
   last figure where the suite does; right after a new connection the suite still holds some figures of the one
   before until new ones arrive. A battery consumption of 0 mAh is not shown, since it cannot be told from none.
 - On a nitro without a battery level the ring stays unlit.
-- While the link is gone in flight the suite shows its own waiting screen in place of any theme.
+- **When the link is lost in flight** the screen stays: LINK LOST with the time since then stands in red, the helicopter's figures turn
+  grey as the last ones there were, the battery level is the one from before, and what tells of the link itself is empty. The flight time and
+  the transmitter's battery go on. The pages behind a press close, and can be opened again once the helicopter is back. A widget too small for
+  the cockpit shows the red field alone.
 - From 100 minutes on the flight time is in hours and minutes, and says so.
 - Temperatures and heights are shown in the units chosen under *Settings* → *Localization*.
 - A widget too small for the cockpit shows the battery as a figure over a bar, with the headspeed and the

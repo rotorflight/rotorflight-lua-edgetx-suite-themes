@@ -11,6 +11,8 @@ return {
   postflight = "postflight.lua",
   configure = "configure.lua",
   fullscreen = "theme",
+  -- The flight screen shows a lost link itself, so the suite leaves it standing (screen.lua, `message`).
+  linkLost = true,
   -- The figures of the last flight, a page of their own on the small screens.
   -- And the four pages in detail, drawn by the theme out of what the suite hands over for them.
   views = {

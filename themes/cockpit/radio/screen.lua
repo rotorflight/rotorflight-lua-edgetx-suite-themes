@@ -564,8 +564,10 @@ local function right(P, size, look, v, phase)
     end
   else
     P.text(time.x, time.base, "@i18n(widgets.dashboard.flight_time)@" .. (v.hours and ", @i18n(theme.hours)@" or ""), look.muted)
+    -- The time is the one figure that goes on without a link, so it keeps its colour.
+    local live = not v.old or P.state.linkLostSeconds ~= nil
     P.number("time", time.right, time.y, size.big, 4, { mark = 2, colon = true, solid = 3,
-      color = not v.old and look.ok or nil, weak = not v.old and look.dimOk or nil })
+      color = live and look.ok or nil, weak = live and look.dimOk or nil })
   end
   local one = after and size.flight.one
   if one then
@@ -595,26 +597,60 @@ local function right(P, size, look, v, phase)
   for i = 1, 3 do field(P, "line" .. i, foot.x, foot.right, foot.base + (i - 1) * foot.step, after) end
 end
 
+-- The red field of a link lost in flight, for a place of any size: the words and the time since then, in the largest of the
+-- letters given that fits. The time goes on until the dashboard is ready again.
+local function lostField(nodes, state, look, x, y, w, h, ...)
+  local function lost() return state.linkLostSeconds ~= nil end
+  nodes[#nodes + 1] = { type = "rectangle", x = x, y = y, w = w, h = h, color = look.badge, filled = true, rounded = 6, visible = lost }
+  local words = "@i18n(theme.link_lost)@"
+  for _, font in ipairs({ ... }) do
+    -- `sizeText` answers the height of one line, whatever the text.
+    local wide, high = lcd.sizeText(words, font)
+    local two = high * 2 <= h
+    if (two and wide or width(words .. " 000:00", font)) <= w - 8 and high <= h then
+      local form, before, text = words .. (two and "\n" or " ") .. "%d:%02d", nil, ""
+      nodes[#nodes + 1] = { type = "label", x = x + 4, y = y + (h - (two and 2 or 1) * high) // 2, w = w - 8, font = font, align = CENTER, color = look.onBadge,
+        visible = lost, text = function()
+          local seconds = state.linkLostSeconds
+          if seconds ~= before then
+            before, text = seconds, seconds and string.format(form, seconds // 60, seconds % 60) or ""
+          end
+          return text
+        end }
+      return
+    end
+  end
+end
+
 -- What is wrong stands in the free place under the voltages: an outline for a warning, a filled badge for
 -- what cannot wait.
 local function message(P, size, look, v, one, ctx)
   local m = one and size.flight.message or size.message
   pressable(P, size, look, v, ctx, one and "after" or "status", "openView:detail_status")
+  -- A link lost in flight is said at once, by functions: the screen is built anew in grey only a moment later. A warning that
+  -- stands gives way to it.
+  local state, standing = P.state, nil
+  if v.phase == "inflight" then
+    lostField(P.nodes, state, look, m.x - P.x, m.y - P.y, m.w, m.h, size.small)
+    standing = function() return state.linkLostSeconds == nil end
+    if state.linkLostSeconds ~= nil then return end
+  end
   if not v.word then return end
   if v.level < 2 then
     P.text(m.x, m.y + m.h // 2 + size.ascent // 3, function() return v.word or "--" end, look.muted, m.x + m.w)
+    P.nodes[#P.nodes].visible = standing
     return
   end
   local filled = v.level == 3
   P.nodes[#P.nodes + 1] = { type = "rectangle", x = m.x - P.x, y = m.y - P.y, w = m.w, h = m.h, color = filled and look.badge or look.warning,
-    filled = filled, rounded = 6, thickness = 2 }
+    filled = filled, rounded = 6, thickness = 2, visible = standing }
   local font = BOLD
   if width(v.word, font) > m.w - 8 then font = size.small end
   -- A text of the ESC's own can be longer than a line.
   local w, h = lcd.sizeText(v.word, font)
   if w > m.w - 8 then h = h * 2 end
   P.nodes[#P.nodes + 1] = { type = "label", x = m.x + 4 - P.x, y = m.y + (m.h - h) // 2 - P.y, w = m.w - 8, font = font, align = CENTER,
-    color = filled and look.onBadge or look.warning, text = function() return v.word or "--" end }
+    color = filled and look.onBadge or look.warning, visible = standing, text = function() return v.word or "--" end }
 end
 
 -- After the flight on the large screen: what it reached, beside the instruments.
@@ -749,6 +785,8 @@ function Screen.phase(name)
     if not size then
       nodes[1].children = nil
       suite.load("compact.lua")(nodes, v, zx, zy, zw, zh, look)
+      -- So small a place shows the loss and nothing else: no figure of before stays in sight.
+      if v.phase == "inflight" then lostField(nodes, state, look, zx, zy, zw, zh, MIDSIZE, STDSIZE, SMLSIZE, TINSIZE) end
       return nodes
     end
     prepare(size)
@@ -769,11 +807,11 @@ function Screen.phase(name)
     right(P, size, look, v, v.phase)
     middle(P, size, look, v, after, ctx)
     if one then reached(P, size, look, v, ctx) end
-    message(P, size, look, v, one, ctx)
-    P.into()
-    -- Last, since the dial of the current and the angled lines reach over the edges of the places above. Arcs and lines let
+    -- Behind the places above, since the dial of the current and the angled lines reach over their edges. Arcs and lines let
     -- a press through.
     instruments(P, size, look, v, after)
+    message(P, size, look, v, one, ctx)
+    P.into()
     still(inner, size, look, one and "flight" or "lines")
     if v.marks and ctx and ctx.action then still(inner, size, look, "marks", PLACES_OF[one and 2 or 1]) end
     return nodes

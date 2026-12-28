@@ -32,7 +32,8 @@ end
 --- ring shows it or nil, `warn` and `critical` the marks of the ring. `known` remembers what the ESC has
 --- sent: once it did, its silence is no good news.
 function Status.judge(state, derived, fuel, warn, critical, known)
-  if state.rfConnected ~= true then return Status.CRITICAL, "link_lost" end
+  -- Until the dashboard is ready again behind a loss the figures are still the old ones, also with the link back.
+  if state.rfConnected ~= true or state.linkLostSeconds ~= nil then return Status.CRITICAL, "link_lost" end
   if state.mainPowerLost == true then return Status.CRITICAL, "no_power" end
 
   local alerts = state.alerts or {}

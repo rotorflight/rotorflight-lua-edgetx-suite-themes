@@ -20,8 +20,8 @@ return {
   arming = { x = 350, y = 52, font = MIDSIZE, reasons = 82 },
   image = { x = 326, y = 130, w = 142, h = 118 }, picture = "480",
   foot = { x = 330, right = 468, base = 274, step = 18 },
-  message = { x = 186, y = 234, w = 116, h = 38 },
-  mark = 9, press = { battery = { 9, 47, 155, 156 }, link = { 182, 24, 134, 46, 33 }, rows = { 182, 128, 136, 99 }, status = { 182, 231, 124, 44 } },
+  message = { x = 191, y = 234, w = 116, h = 38 },
+  mark = 9, press = { battery = { 9, 47, 155, 156 }, link = { 182, 24, 134, 46, 33 }, rows = { 182, 128, 136, 99 }, status = { 188, 231, 120, 44 } },
   -- The page with the figures of the last flight (`flight.lua`): `button` opens it and closes it again.
   flight = { w = 220, column = 38, bar = 6, gap = 2, drop = 5, first = 18, step = 32, line = 18, button = 443,
     lines = {
