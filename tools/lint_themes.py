@@ -186,8 +186,9 @@ def global_problems(listing, takes_suite=False):
             where = None
         elif where:
             # A local variable and the instructions it stands for: `<n> <name> <from> <to>`. The
-            # variables of a moment fill the registers from 0.
-            m = re.match(r"\t\d+\t\S+\t(\d+)\t(\d+)$", line)
+            # variables of a moment fill the registers from 0. A loop has some of its own, with names
+            # such as `(for index)`.
+            m = re.match(r"\t\d+\t[^\t]+\t(\d+)\t(\d+)$", line)
             if m:
                 for at in range(first + int(m.group(1)), first + int(m.group(2))):
                     held[at] = held.get(at, 0) + 1
@@ -256,6 +257,8 @@ def taken_by_register(code, at, register, held):
         if op == "JMP" or op == "TEST" and args[0] != register or \
                 op in ("EQ", "LT", "LE") and register not in args[1:]:
             continue
+        if op == "TESTSET" and args[0] > register and args[1] != register:
+            continue  # `key or "floor"`, with the key in a local variable; the last operand is a flag
         # The other operands of these are counts, constants or upvalues, no registers.
         others = [] if op in ("LOADK", "LOADNIL", "LOADBOOL", "GETUPVAL", "NEWTABLE", "SETLIST", "CLOSURE", "CALL") \
             else args[2:] if op == "GETTABUP" else args[1:]
@@ -592,8 +595,8 @@ def check_own_texts(folder, used, languages, uppers=frozenset()):
 
 def init_facts(text):
     """What the checks need from init.lua, read as text without comments. An entry inside a string is a
-    text and none of the manifest."""
-    code = strip_lua_comments(text)
+    text and none of the manifest, and a first line with a # is none of Lua's."""
+    code = strip_lua_comments(re.sub(r"\A#[^\n]*", "", text))
     spans = string_spans(code)
 
     def entry(pattern):
@@ -1022,6 +1025,7 @@ def make_fixture(root, tid="sample"):
                     "local floor, now = math.floor, getTime and getTime() or 0\n"
                     "local units = {}\nunits.label = \"V\"\nunits.text = \"km/h\"\nunits.title = \"mW\"\nlocal D = suite.load \"colours.lua\"\nlocal key = \"max\"\nlocal biggest = math[key]\n"
                     "local function pick(up, v) return math[up and \"ceil\" or \"floor\"](v), math[v > 1 and \"ceil\" or key](v) end\n"
+                    "local function named(k, v) for i = 1, 2 do v = math[k or \"floor\"](v) end return math[k or \"floor\"](v) end\n"
                     "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
                     "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
                     "local info = { suite = \"Rotorflight\", { 1, suite = 2 }; suite = 3 }\ninfo.suite = info[\"suite\"]\n"
@@ -1271,6 +1275,12 @@ def self_test():
         "a table handed on in a call with a name": ('local key = "x"\nlocal function f() return type(math, key) end', "uses `math` whole"),
         "a table of the radio chosen by a condition": ("local a = LCD_W\nlocal function f() return a and math end", "uses `math` whole"),
         "a table of the radio behind a condition": ("local a = LCD_W\nlocal m = math or a", "uses `math` whole"),
+        "a table of the radio in a local of a loop, behind a condition": (
+            "local function f(a, g, k) for i = 1, 2 do local m = math if a then g(m[k]) end g(m) end end", "uses `math` whole"),
+        "a table of the radio in a local of a loop over a list, written into": (
+            "local function f(a, g) for _, n in ipairs(a) do local m = table if n then g(m[n]) end m.insert = g end end", "uses `table` whole"),
+        "a table of the radio in a local of a loop": (
+            "local function f(g, k) for i = 1, 2 do local m = math g(m[k]) g(m) end end", "uses `math` whole"),
         "a table of the radio compared": ("local a = math == LCD_W", "uses `math` whole"),
         "a table of the radio indexed by itself": ("local x = math[math]", "uses `math` whole"),
         "a table with few names by a name made at run time": ('local key = "setColor"\nlcd[key](1, 2)', "uses `lcd` whole"),
@@ -1372,8 +1382,8 @@ def self_test():
             failures += 1
         # And where a text looks like an entry of the manifest.
         for text in ("'preflight = \"init.lua\", contract = 7, name = \"No\"'", "[[\npreflight = \"init.lua\"\ncontract = 7,\nname = \"No\"]]",
-                     '"preflight = \'init.lua\', contract = 7, name = \'No\'"', "'name = \"'", "'preflight = \"'"):
-            facts = init_facts(f'local note = {text}\nreturn {{ name = "Up", contract = 1, preflight = "ground.lua" }}')
+                     '"preflight = \'init.lua\', contract = 7, name = \'No\'"', "'name = \"'", "'preflight = \"'", '1\nlocal b = 2'):
+            facts = init_facts(f'# [[ a first line Lua skips\nlocal note = {text}\nreturn {{ name = "Up", contract = 1, preflight = "ground.lua" }}')
             key_cases += 1
             if facts != {"name": "Up", "preflight": "ground.lua", "contract": 1}:
                 print(f"FAIL init.lua with an entry in a text: {facts}")
