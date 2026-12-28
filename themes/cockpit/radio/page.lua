@@ -287,6 +287,11 @@ function DRAW.telemetry(P, F, size, look, page)
   end
 end
 
+local function phaseOf(state)
+  local mode = state.flightMode
+  return (mode == "armed" or mode == "inflight") and "inflight" or (mode == "postflight" or mode == "offline") and "postflight" or "preflight"
+end
+
 return function(name)
   local M = {}
   local values, whose
@@ -296,10 +301,13 @@ return function(name)
     function M.sources(_, state) return Values.sources("preflight", state or {}) end
 
     function M.renderKey(zone, state)
-      if whose ~= state then values, whose = { seen = K.seenBy(state), known = {}, heard = {}, n = {}, t = {}, f = {} }, state end
-      local mode = state.flightMode
-      local phase = (mode == "armed" or mode == "inflight") and "inflight" or (mode == "postflight" or mode == "offline") and "postflight" or "preflight"
-      if values.phase ~= phase then values.ids = nil end
+      if whose ~= state then values, whose = { known = {}, heard = {}, n = {}, t = {}, f = {} }, state end
+      local phase = phaseOf(state)
+      if values.phase ~= phase then
+        values.ids = nil
+        -- The places after a flight are not those of the next one.
+        if not values.seen or values.phase == "postflight" or phase == "postflight" then values.seen = K.seenBy(state, phase) end
+      end
       values.phase, values.bands = phase, true
       Values.update(phase, state, values)
       -- Only what the ring and the selector are drawn from: another word of the link builds nothing anew here.
@@ -316,7 +324,7 @@ return function(name)
       if values and whose == state then
         values.ids = nil
         -- The page is kept when it is closed, and the main screen may have seen more since.
-        for place in pairs(K.seenBy(state)) do values.seen[place] = true end
+        for place in pairs(K.seenBy(state, phaseOf(state))) do values.seen[place] = true end
       end
       M.renderKey(zone, state)
       v = values

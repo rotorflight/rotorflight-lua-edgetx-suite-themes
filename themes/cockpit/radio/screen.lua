@@ -685,7 +685,25 @@ end
 -- the module of a phase, which the suite makes anew when the flight begins: a place that was there on the ground is
 -- still there then, with a dash if its reading is late. Every widget made anew brings a new `state`, so the oldest of
 -- more than four goes from here. The module of a widget that stands holds on to its own, which its screen reads.
-local keptBefore, keptAfter = { order = {} }, { order = {} }
+-- `keptPage` has those of the flight's page over the small screens.
+local keptBefore, keptAfter, keptPage = { order = {} }, { order = {} }, { order = {} }
+
+--- Answers the values of a widget out of `kept`, and holds on to the ones asked for last.
+local function keeper(kept)
+  local mine, whose
+  return function(state)
+    if whose == state then return mine end
+    local v = kept[state]
+    if not v then
+      if #kept.order >= 4 then kept[table.remove(kept.order, 1)] = nil end
+      kept.order[#kept.order + 1] = state
+      v = { seen = {}, known = {}, heard = {}, n = {}, t = {} }
+      kept[state] = v
+    end
+    mine, whose = v, state
+    return v
+  end
+end
 
 --- What a phase module returns: the readings it needs, the key and the build. `name` is "postflight", or nil for
 --- the ground and the flight, where the state says which of the two screens stands (see init.lua).
@@ -728,19 +746,7 @@ function Screen.phase(name)
     return Values.sources(name or "preflight", state, v and v.spared)
   end
 
-  local mine, whose
-  local function valuesOf(state)
-    if whose == state then return mine end
-    local v = kept[state]
-    if not v then
-      if #kept.order >= 4 then kept[table.remove(kept.order, 1)] = nil end
-      kept.order[#kept.order + 1] = state
-      v = { seen = {}, known = {}, heard = {}, n = {}, t = {} }
-      kept[state] = v
-    end
-    mine, whose = v, state
-    return v
-  end
+  local valuesOf = keeper(kept)
 
   -- Works out every value and the key that goes with them.
   local function update(zone, state)
@@ -824,12 +830,7 @@ end
 --- screen has them on the screen after the flight itself, which this then draws.
 function Screen.flightView()
   local after = Screen.phase("postflight")
-  local kept, last = {}, nil
-
-  local function valuesOf(state)
-    if last ~= state then kept, last = { seen = {}, known = {}, heard = {}, n = {}, t = {}, f = {} }, state end
-    return kept
-  end
+  local valuesOf = keeper(keptPage)
 
   local V = {}
 
@@ -913,10 +914,13 @@ end
 -- What the pages in detail (page.lua) are drawn with as well.
 Screen.kit = { sizeFor = sizeFor, prepare = prepare, painter = painter, lookOf = lookOf, ground = ground, width = width, box = box,
   battery = battery, selector = selector, fitted = fitted,
-  -- Which places the widget's own screen has seen a reading for.
-  seenBy = function(state)
-    local v, seen = keptBefore[state] or keptAfter[state], {}
-    for name in pairs(v and v.seen or seen) do seen[name] = true end
+  -- Which places the widget's own screens have seen a reading for. After the flight those of before count as well. On the
+  -- ground and in flight only their own do: a flight's figures can be those of another helicopter.
+  seenBy = function(state, phase)
+    local seen = {}
+    for _, kept in ipairs(phase == "postflight" and { keptBefore, keptAfter, keptPage } or { keptBefore }) do
+      for name in pairs(kept[state] and kept[state].seen or {}) do seen[name] = true end
+    end
     return seen
   end }
 
