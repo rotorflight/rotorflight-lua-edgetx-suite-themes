@@ -298,16 +298,16 @@ return function(name)
 
   -- Only the ring needs the theme's own values, the rest asks the page.
   if name == "battery" then
+    local seenBefore = K.seenBefore()
+
     function M.sources(_, state) return Values.sources("preflight", state or {}) end
 
     function M.renderKey(zone, state)
       if whose ~= state then values, whose = { known = {}, heard = {}, n = {}, t = {}, f = {} }, state end
       local phase = phaseOf(state)
-      if values.phase ~= phase then
-        values.ids = nil
-        -- The places after a flight are not those of the next one.
-        if not values.seen or values.phase == "postflight" or phase == "postflight" then values.seen = K.seenBy(state, phase) end
-      end
+      if phase ~= "postflight" then values.seen = seenBefore(state, phase)
+      elseif values.phase ~= phase then values.seen = K.seenAfter(state) end
+      if values.phase ~= phase then values.ids = nil end
       values.phase, values.bands = phase, true
       Values.update(phase, state, values)
       -- Only what the ring and the selector are drawn from: another word of the link builds nothing anew here.
@@ -323,8 +323,10 @@ return function(name)
     if name == "battery" then
       if values and whose == state then
         values.ids = nil
-        -- The page is kept when it is closed, and the main screen may have seen more since.
-        for place in pairs(K.seenBy(state, phaseOf(state))) do values.seen[place] = true end
+        -- The page is kept when it is closed, and the screens after the flight may have seen more since.
+        if values.phase == "postflight" and phaseOf(state) == "postflight" then
+          for place in pairs(K.seenAfter(state)) do values.seen[place] = true end
+        end
       end
       M.renderKey(zone, state)
       v = values

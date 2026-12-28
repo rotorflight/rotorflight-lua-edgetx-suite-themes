@@ -688,21 +688,36 @@ end
 -- `keptPage` has those of the flight's page over the small screens.
 local keptBefore, keptAfter, keptPage = { order = {} }, { order = {} }, { order = {} }
 
---- Answers the values of a widget out of `kept`, and holds on to the ones asked for last.
+--- Answers the values of a widget out of `kept`, and holds on to the ones asked for last: should they have gone from there
+--- for a fifth widget, they go in again.
 local function keeper(kept)
   local mine, whose
   return function(state)
-    if whose == state then return mine end
-    local v = kept[state]
-    if not v then
+    local v = whose == state and mine or kept[state] or { seen = {}, known = {}, heard = {}, n = {}, t = {} }
+    if not kept[state] then
       if #kept.order >= 4 then kept[table.remove(kept.order, 1)] = nil end
       kept.order[#kept.order + 1] = state
-      v = { seen = {}, known = {}, heard = {}, n = {}, t = {} }
-      kept[state] = v
     end
-    mine, whose = v, state
+    kept[state], mine, whose = v, v, state
     return v
   end
+end
+
+-- Another helicopter on the same radio model has other sensors. A new connection is told by the arm state that has
+-- not been read yet, or by another name.
+local function another(v, state)
+  local model = state.derived and state.derived.model_name
+  return v.arrived and state.armedSeen ~= true or v.model ~= nil and model ~= v.model
+end
+
+--- Lets go of what another helicopter has shown, and notes which one is there.
+local function arrive(v, state)
+  if another(v, state) then
+    v.heard, v.spared = {}, nil
+    -- The places are its own on the ground; in flight none of them goes.
+    if v.phase == "preflight" then v.seen, v.known = {}, {} end
+  end
+  v.arrived, v.model = state.armedSeen == true, state.derived and state.derived.model_name
 end
 
 --- What a phase module returns: the readings it needs, the key and the build. `name` is "postflight", or nil for
@@ -718,13 +733,6 @@ function Screen.phase(name)
     if name then return name end
     local mode = state.flightMode
     return (mode == "armed" or mode == "inflight") and "inflight" or "preflight"
-  end
-
-  -- Another helicopter on the same radio model has other sensors. A new connection is told by the arm state that has
-  -- not been read yet, or by another name.
-  local function another(v, state)
-    local model = state.derived and state.derived.model_name
-    return v.arrived and state.armedSeen ~= true or v.model ~= nil and model ~= v.model
   end
 
   -- Asked once for each load of the theme, and a changed setting loads it anew.
@@ -754,12 +762,7 @@ function Screen.phase(name)
     local size = sizeFor(zone)
     v.compact, v.bands = size == nil, after and size and size.flight.one
     v.phase = phaseOf(state)
-    if another(v, state) then
-      v.heard, v.spared = {}, nil
-      -- The places are its own on the ground; in flight none of them goes.
-      if v.phase == "preflight" then v.seen, v.known = {}, {} end
-    end
-    v.arrived, v.model = state.armedSeen == true, state.derived and state.derived.model_name
+    arrive(v, state)
     v.key = (zone.w or 0) .. "x" .. (zone.h or 0) .. "|" .. Values.update(v.phase, state, v)
     return v.key
   end
@@ -914,11 +917,22 @@ end
 -- What the pages in detail (page.lua) are drawn with as well.
 Screen.kit = { sizeFor = sizeFor, prepare = prepare, painter = painter, lookOf = lookOf, ground = ground, width = width, box = box,
   battery = battery, selector = selector, fitted = fitted,
-  -- Which places the widget's own screens have seen a reading for. After the flight those of before count as well. On the
-  -- ground and in flight only their own do: a flight's figures can be those of another helicopter.
-  seenBy = function(state, phase)
+  -- For a page: answers the places the main screen has seen a reading for, on the ground and in flight. It is that screen's
+  -- own table, which the page goes on filling. The screen rests under an open page, so another helicopter is noticed here as
+  -- well. The places after a flight do not count: its figures can be those of the helicopter before.
+  seenBefore = function()
+    local valuesOf = keeper(keptBefore)
+    return function(state, phase)
+      local v = valuesOf(state)
+      v.phase = phase
+      arrive(v, state)
+      return v.seen
+    end
+  end,
+  -- After the flight those of every screen count.
+  seenAfter = function(state)
     local seen = {}
-    for _, kept in ipairs(phase == "postflight" and { keptBefore, keptAfter, keptPage } or { keptBefore }) do
+    for _, kept in ipairs({ keptBefore, keptAfter, keptPage }) do
       for name in pairs(kept[state] and kept[state].seen or {}) do seen[name] = true end
     end
     return seen
