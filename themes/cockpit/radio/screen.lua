@@ -52,6 +52,12 @@ local function cutsOf(size, x, y, r, start, step, n, inner)
   return pts
 end
 
+-- Where what stands in a button begins, across and down from the button's corner: behind EdgeTX's border and padding.
+local function inset()
+  if LCD_W >= 800 then return 10, 5 end
+  return 8, 4
+end
+
 -- What a build would otherwise work out anew each time. It runs with the list of the readings, which the
 -- suite asks for in a pass of its own ahead of the first build, so that the build has less to carry.
 local function prepare(size)
@@ -69,12 +75,20 @@ local function prepare(size)
 end
 
 --- One build: where its nodes go and what they are drawn with. Everything stands in one box as large as
---- the layout, so the places are those of the size file.
-local function painter(nodes, size, look, v)
-  local P = { nodes = nodes, look = look, v = v, size = size }
+--- the layout, so the places are those of the size file. `into` sends what follows to another list, whose own corner is at
+--- `x`, `y` of the layout: text, numbers and arcs are given in the layout's places all the same, what is drawn by
+--- `line` or put into `nodes` directly takes `P.x` and `P.y` off by itself.
+local function painter(all, size, look, v)
+  local P = { nodes = all, look = look, v = v, size = size, x = 0, y = 0 }
+  local nodes, ox, oy = all, 0, 0
   local font, ascent = size.small, size.ascent
   local values, figure = v.n, v.old and look.old or look.text
   P.figure = figure
+
+  function P.into(list, x, y)
+    nodes, ox, oy = list or all, x or 0, y or 0
+    P.nodes, P.x, P.y = nodes, ox, oy
+  end
 
   function P.line(color, thickness, pts)
     nodes[#nodes + 1] = { type = "line", pts = pts, color = color, thickness = thickness }
@@ -83,22 +97,22 @@ local function painter(nodes, size, look, v)
   --- A small text on its line, from x on; with `to` it ends at that edge instead.
   function P.text(x, base, text, color, to)
     if to then
-      nodes[#nodes + 1] = { type = "label", x = x, y = base - ascent, w = to - x, text = text, color = color, font = font, align = RIGHT }
+      nodes[#nodes + 1] = { type = "label", x = x - ox, y = base - ascent - oy, w = to - x, text = text, color = color, font = font, align = RIGHT }
     else
-      nodes[#nodes + 1] = { type = "label", x = x, y = base - ascent, text = text, color = color, font = font, align = LEFT }
+      nodes[#nodes + 1] = { type = "label", x = x - ox, y = base - ascent - oy, text = text, color = color, font = font, align = LEFT }
     end
   end
 
   --- A number in digits. A unit stands behind it on its line; `tag` is the word MIN or MAX above that.
   function P.number(key, right, y, h, places, o)
     o = o or {}
-    Digits.add(nodes, { right = right, y = y, h = h, places = places, mark = o.mark, colon = o.colon, solid = o.solid,
+    Digits.add(nodes, { right = right - ox, y = y - oy, h = h, places = places, mark = o.mark, colon = o.colon, solid = o.solid,
       values = values, key = key, color = o.color or figure, weak = o.weak or look.dim, ground = look.ground })
     if o.unit then P.text(o.unit[1], y + h, o.unit[2], look.muted) end
   end
 
   function P.arc(x, y, r, from, to, color)
-    nodes[#nodes + 1] = { type = "arc", x = x, y = y, radius = r + size.stroke // 2, thickness = size.stroke,
+    nodes[#nodes + 1] = { type = "arc", x = x - ox, y = y - oy, radius = r + size.stroke // 2, thickness = size.stroke,
       startAngle = from, endAngle = to, color = color, bgOpacity = 0 }
   end
 
@@ -184,6 +198,18 @@ local STILL = {
   end,
 }
 
+-- Two angles at opposite corners of every place one can press in full screen, by the names of the places on a screen.
+STILL.marks = function(P, size, look, names)
+  local a, color = size.mark, look.line[2]
+  for name in string.gmatch(names, "%a+") do
+    local at = size.press[name]
+    local x, y, x1, y1 = at[1] + 1, (at[5] or at[2]) + 1, at[1] + at[3] - 2, at[2] + at[4] - 2
+    P.line(color, 2, { { x, y + a }, { x, y }, { x + a, y } })
+    P.line(color, 2, { { x1, y1 - a }, { x1, y1 }, { x1 - a, y1 } })
+  end
+end
+local PLACES_OF = { "battery link rows status", "battery link bands after" }
+
 local function still(nodes, size, look, name, scale)
   local key = look.name .. name .. (scale or "")
   size.still = size.still or {}
@@ -208,6 +234,7 @@ local function drawAhead(size, state, lines)
   if lines ~= "flight" or size.flight.one then
     still(none, size, look, "left")
     still(none, size, look, "amp", scale)
+    still(none, size, look, "marks", PLACES_OF[lines == "flight" and 2 or 1])
   end
 end
 
@@ -318,6 +345,28 @@ local function flightButton(P, size, look, ctx, after)
   end
 end
 
+-- The transmitter's battery at the right end of the line at the top: a small battery and its voltage, in the colour of
+-- a warning when it is low. Answers where the value beside it has to end.
+local function sender(P, size, look, v, right)
+  if not v.txKnown then return right end
+  local s, font = size.strip, size.small
+  local base, w, h = s.base, s.tx[1], s.tx[2]
+  local function ink() return v.txLow and look.warning or look.text end
+  local function rim() return v.txLow and look.warning or look.muted end
+  P.text(right - width("V", font), base, "V", look.muted)
+  local to = right - width(" V", font)
+  local x, y = to - width(v.tx, font) - 6 - w, base - size.ascent + s.tx[3]
+  P.text(x + w + 6, base, function() return v.tx end, ink, to)
+  P.line(rim, 2, { { x, y }, { x + w, y }, { x + w, y + h }, { x, y + h }, { x, y - 1 } })
+  P.line(rim, 2, { { x + w + 2, y + h // 3 }, { x + w + 2, y + h - h // 3 + 1 } })
+  local level = { { x + 2, y + h // 2 }, { x + 3, y + h // 2 } }
+  P.line(rim, h - 4, function()
+    level[2][1] = x + 3 + floor((w - 6) * math.max(0, math.min(100, v.txPart)) / 100)
+    return level
+  end)
+  return x - s.gap
+end
+
 local function strip(P, size, look, v, ctx, after)
   local s, font = size.strip, size.small
   local x, base = s.x, s.base
@@ -344,7 +393,30 @@ local function strip(P, size, look, v, ctx, after)
     flightButton(P, size, look, ctx, "openView:flight")
     right = size.flight.button - 6
   end
-  beside(P, "top", at + width(ARM.disarmed, font) + 20, right, base, after)
+  right = sender(P, size, look, v, right)
+  beside(P, "top", at + width(ARM[v.arm] or "", font) + 14, right, base, after)
+end
+
+-- A box in the colour of the ground with others in it. In full screen EdgeTX lets a box scroll and draws bars over
+-- it as soon as something reaches over its edge, as the lower arc of the throttle does with the empty part of its
+-- circle: here nothing scrolls.
+local function ground(x, y, w, h, look, children)
+  return { type = "rectangle", x = x, y = y, w = w, h = h, color = look.ground, filled = true, scrollBar = false, scrollDir = 0, children = children }
+end
+
+-- A place one can press in full screen: a button in the colour of the ground, with what stands in it as its own children, since
+-- the box of a number would take a press over a button but hands it on to what it is built into. EdgeTX puts the
+-- children behind the button's border and padding (`inset`), and one box over all of it hides the border. `P.into`
+-- ends it. In a zone there is no `ctx` and nothing can be pressed.
+local function pressable(P, size, look, v, ctx, name, after)
+  if not ctx or not ctx.action then return end
+  local at = size.press[name]
+  local x, y, w, h = at[1], at[2], at[3], at[4]
+  local dx, dy = inset()
+  local inner = { { type = "rectangle", x = -dx, y = -dy, w = w, h = h, color = look.ground, filled = true } }
+  P.nodes[#P.nodes + 1] = { type = "button", x = x, y = y, w = w, h = h, color = look.ground, cornerRadius = 0,
+    press = function() ctx.action(after) end, children = inner }
+  P.into(inner, x + dx, y + dy)
 end
 
 -- On the small screens the box of a number reaches under what is beside it. So the numbers come first here, then the
@@ -363,7 +435,6 @@ local function battery(P, size, look, v, after)
     P.arc(ring.x, ring.y, ring.r, 135, function() return 135 + v.lit * 15 end, color)
     P.nodes[#P.nodes].visible = function() return v.lit > 0 end
   end
-  P.cuts("ring")
   if v.seen.used then P.text(used.unit - back, used.y + size.little, "mAh", look.muted) end
   if v.fuelKnown then
     P.text(fuel.unit, fuel.y + size.big, "%", look.muted)
@@ -392,12 +463,14 @@ local function instruments(P, size, look, v, after)
   end
 end
 
-local function middle(P, size, look, v, after)
+local function middle(P, size, look, v, after, ctx)
+  pressable(P, size, look, v, ctx, "link", "openView:detail_link")
   local link, rpm, rows, font = size.link, size.rpm, size.rows, size.small
   if v.linkKnown then
     P.text(link.x, link.base, "@i18n(theme.link)@", look.muted)
     local y, all = link.base - floor(size.ascent * 0.36) - size.stroke // 2, link.pitch * 10 - (link.pitch - link.wide)
-    local x = link.blocks
+    local x = link.blocks - P.x
+    y = y - P.y
     P.nodes[#P.nodes + 1] = { type = "rectangle", x = x, y = y, w = all, h = size.stroke, color = look.dim, filled = true }
     P.nodes[#P.nodes + 1] = { type = "rectangle", x = x, y = y, w = all, h = size.stroke, color = look[v.linkColor], filled = true,
       visible = function() return v.blocks > 0 end,
@@ -405,16 +478,18 @@ local function middle(P, size, look, v, after)
     -- One line up and down through all the gaps.
     local pts, up, down = {}, y - 3, y + size.stroke + 3
     for i = 1, 9 do
-      local gx = link.blocks + i * link.pitch - (link.pitch - link.wide) // 2
+      local gx = x + i * link.pitch - (link.pitch - link.wide) // 2
       pts[#pts + 1], pts[#pts + 2] = { gx, i % 2 == 1 and up or down }, { gx, i % 2 == 1 and down or up }
     end
     P.line(look.ground, link.pitch - link.wide, pts)
   end
+  P.into()
   if after and size.flight.one then return end
   if v.seen.rpm then
     P.number("rpm", rpm.right, rpm.y, size.big, 4, { unit = { rpm.unit, "rpm" } })
     if after then P.text(rpm.tag[1], rpm.tag[2], TAGS.max, look.muted) end
   end
+  pressable(P, size, look, v, ctx, "rows", "openView:detail_telemetry")
   local drawn, rules = false, {}
   for i = 1, 3 do
     local key = "row" .. i
@@ -432,11 +507,10 @@ local function middle(P, size, look, v, after)
       drawn = false
     end
   end
+  P.into()
   -- After the numbers, whose boxes reach under them on the small screens.
   for _, y in ipairs(rules) do P.line(look.rule, 2, { { rows.x, y }, { rows.to, y } }) end
 end
-
-local IMAGES = "/IMAGES/"
 
 local ARMING = { ready = "@i18n(theme.ready)@", blocked = "@i18n(theme.blocked)@" }
 
@@ -477,11 +551,9 @@ local function right(P, size, look, v, phase)
   if not one then
     P.nodes[#P.nodes + 1] = { type = "image", x = image.x, y = image.y, w = image.w, h = image.h,
       file = function()
+        -- Without a picture of the model the suite hands over its own logo.
         local derived = state.derived
-        local file = derived and derived.model_image
-        -- Without a picture of the model the suite hands over its own logo. The pictures it finds for a model
-        -- all lie in this folder.
-        return type(file) == "string" and string.sub(file, 1, #IMAGES) == IMAGES and file or placeholder
+        return derived and derived.model_image_own and derived.model_image or placeholder
       end }
   end
 
@@ -491,28 +563,32 @@ end
 
 -- What is wrong stands in the free place under the voltages: an outline for a warning, a filled badge for
 -- what cannot wait.
-local function message(P, size, look, v, m)
+local function message(P, size, look, v, one, ctx)
+  local m = one and size.flight.message or size.message
+  pressable(P, size, look, v, ctx, one and "after" or "status", "openView:detail_status")
   if not v.word then return end
   if v.level < 2 then
     P.text(m.x, m.y + m.h // 2 + size.ascent // 3, function() return v.word or "--" end, look.muted, m.x + m.w)
     return
   end
   local filled = v.level == 3
-  P.nodes[#P.nodes + 1] = { type = "rectangle", x = m.x, y = m.y, w = m.w, h = m.h, color = filled and look.badge or look.warning,
+  P.nodes[#P.nodes + 1] = { type = "rectangle", x = m.x - P.x, y = m.y - P.y, w = m.w, h = m.h, color = filled and look.badge or look.warning,
     filled = filled, rounded = 6, thickness = 2 }
   local font = BOLD
   if width(v.word, font) > m.w - 8 then font = size.small end
   -- A text of the ESC's own can be longer than a line.
   local w, h = lcd.sizeText(v.word, font)
   if w > m.w - 8 then h = h * 2 end
-  P.nodes[#P.nodes + 1] = { type = "label", x = m.x + 4, y = m.y + (m.h - h) // 2, w = m.w - 8, font = font, align = CENTER,
+  P.nodes[#P.nodes + 1] = { type = "label", x = m.x + 4 - P.x, y = m.y + (m.h - h) // 2 - P.y, w = m.w - 8, font = font, align = CENTER,
     color = filled and look.onBadge or look.warning, text = function() return v.word or "--" end }
 end
 
 -- After the flight on the large screen: what it reached, beside the instruments.
-local function reached(P, size, look, v)
+local function reached(P, size, look, v, ctx)
   local G, f = size.flight, v.f
+  pressable(P, size, look, v, ctx, "bands", "openView:detail_telemetry")
   Flight.bands(P, G, f, Flight.LEFT, G.left.x, G.left.base)
+  P.into()
   Flight.bands(P, G, f, Flight.RIGHT, G.right.x, G.right.base, f.cells)
   local p = G.pairs
   P.line(look.rule, 2, { { p.x, p.rule }, { p.right, p.rule } })
@@ -533,13 +609,6 @@ local function bindKeys(ctx, config, page)
   -- Where the figures of the flight are a page of their own, PAGE > turns to it as long as the pilot has set
   -- nothing for the key, not even Nothing.
   if page and (not config or config[KEYS.pageDown] == nil) then ctx.keys.pageDown = "openView:flight" end
-end
-
--- A box in the colour of the ground with others in it. In full screen EdgeTX lets a box scroll and draws bars over
--- it as soon as something reaches over its edge, as the lower arc of the throttle does with the empty part of its
--- circle: here nothing scrolls.
-local function ground(x, y, w, h, look, children)
-  return { type = "rectangle", x = x, y = y, w = w, h = h, color = look.ground, filled = true, scrollBar = false, scrollDir = 0, children = children }
 end
 
 -- The values belong to one widget, and `state` is what is the widget's own. They stay with this file and not with
@@ -652,14 +721,22 @@ function Screen.phase(name)
     local P = painter(inner, size, look, v)
     P.state = state
     local one = after and size.flight.one
-    still(inner, size, look, one and "flight" or "lines")
-    strip(P, size, look, v, ctx, after)
+    pressable(P, size, look, v, ctx, "battery", "openView:detail_battery")
     battery(P, size, look, v, after)
-    instruments(P, size, look, v, after)
-    middle(P, size, look, v, after)
+    P.into()
+    P.cuts("ring")
+    -- Behind the battery, whose place begins right under the buttons.
+    strip(P, size, look, v, ctx, after)
+    middle(P, size, look, v, after, ctx)
+    if one then reached(P, size, look, v, ctx) end
+    message(P, size, look, v, one, ctx)
+    P.into()
     right(P, size, look, v, v.phase)
-    if one then reached(P, size, look, v) end
-    message(P, size, look, v, one and size.flight.message or size.message)
+    -- Last, since the dial of the current and the angled lines reach over the edges of the places above. Arcs and lines let
+    -- a press through.
+    instruments(P, size, look, v, after)
+    still(inner, size, look, one and "flight" or "lines")
+    if v.marks and ctx and ctx.action then still(inner, size, look, "marks", PLACES_OF[one and 2 or 1]) end
     return nodes
   end
 
@@ -729,10 +806,13 @@ function Screen.flightView()
     P.state = state
     still(all, size, look, "flight")
     local x, base = size.strip.x, size.strip.base
+    local to = size.strip.right
     if ctx and ctx.action then
       x = buttons(P, size, look, ctx)
       flightButton(P, size, look, ctx, "closeView")
+      to = G.button - 6
     end
+    sender(P, size, look, v, to)
     P.text(x, base, function() return v.title or "--" end, look.text)
     -- The word that the link is gone stands beside it, since every figure here is final then.
     P.text(x + width(v.title, size.small) + 12, base, function() return v.matter == "gone" and v.word or "" end, look.muted)

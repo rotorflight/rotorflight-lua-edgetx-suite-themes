@@ -112,12 +112,6 @@ function Digits.add(nodes, o)
   local solid = places - (o.solid or (mark or 0) + 1)
   local values, key = o.values, o.key
   local pts, weak = {}, {}
-  for i = 1, places do
-    local x = left[i]
-    weak[i] = false
-    pts[i] = { { x, top }, { x, top }, { x, top }, { x, top }, { x, top }, { x, top }, { x, top }, { x, top } }
-  end
-
   local shown, before = false, {}
   local function update(v)
     shown = v
@@ -129,10 +123,18 @@ function Digits.add(nodes, o)
       weak[i] = front and ch == "0"
       if before[i] ~= ch then
         before[i] = ch
-        local path, x = PATH[ch], left[i]
-        for k, q in ipairs(pts[i]) do
-          local c = path[k]
-          q[1], q[2] = x + across[c], top + down[c]
+        local path, x, mine = PATH[ch], left[i], pts[i]
+        if mine then
+          for k, q in ipairs(mine) do
+            local c = path[k]
+            q[1], q[2] = x + across[c], top + down[c]
+          end
+        else
+          -- Made with their places at once: a build has some thirty digits.
+          local a, b, c, d = path[1], path[2], path[3], path[4]
+          local e, f, g, l = path[5], path[6], path[7], path[8]
+          pts[i] = { { x + across[a], top + down[a] }, { x + across[b], top + down[b] }, { x + across[c], top + down[c] }, { x + across[d], top + down[d] },
+            { x + across[e], top + down[e] }, { x + across[f], top + down[f] }, { x + across[g], top + down[g] }, { x + across[l], top + down[l] } }
         end
       end
     end

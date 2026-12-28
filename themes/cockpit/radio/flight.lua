@@ -135,7 +135,7 @@ local function draw(P, G, f, def, x, base)
   -- The blocks stand in a box of their own, so all bands share one line of cuts (`Flight.cut`).
   local pitch = w // Flight.BLOCKS
   local all, nodes = pitch * Flight.BLOCKS - G.gap, {}
-  P.nodes[#P.nodes + 1] = { type = "rectangle", x = x, y = base + G.drop - 2, w = w, h = h + 7, color = look.ground, filled = true, scrollBar = false, scrollDir = 0,
+  P.nodes[#P.nodes + 1] = { type = "rectangle", x = x - P.x, y = base + G.drop - 2 - P.y, w = w, h = h + 7, color = look.ground, filled = true, scrollBar = false, scrollDir = 0,
     children = nodes }
   nodes[1] = { type = "rectangle", x = 0, y = 2, w = all, h = h, color = look.dim, filled = true }
   nodes[2] = { type = "rectangle", x = b.from * pitch, y = 2, w = (b.to - b.from) * pitch - G.gap, h = h, color = look.line[3], filled = true }

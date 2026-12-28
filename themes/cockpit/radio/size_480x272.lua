@@ -1,7 +1,7 @@
 -- Where everything stands on a screen of 480x272; the fields are those of size_800x480.lua.
 return {
   w = 480, h = 272, small = SMLSIZE, ascent = 13, big = 34, little = 22, fade = 10, stroke = 6, gap = 3,
-  strip = { base = 17, x = 12, gap = 12, arm = 186, right = 468, room = 380 }, buttons = { x = 4, y = 1, side = 24, gap = 4, reach = 38 },
+  strip = { base = 17, x = 12, gap = 12, arm = 186, right = 468, room = 314, tx = { 16, 9, 4 } }, buttons = { x = 4, y = 1, side = 24, gap = 4, reach = 38 },
   lines = {
     { { 122, 50 }, { 160, 50 }, { 173, 27 }, { 468, 27 } },
     { { 240, 50 }, { 316, 50 }, { 347, 104 }, { 468, 104 } },
@@ -21,6 +21,7 @@ return {
   image = { x = 326, y = 110, w = 142, h = 98 }, picture = "480",
   foot = { x = 330, right = 468, base = 230, step = 16 },
   message = { x = 186, y = 194, w = 116, h = 38 },
+  mark = 8, press = { battery = { 12, 39, 140, 129 }, link = { 182, 22, 134, 33, 29 }, rows = { 182, 98, 136, 88 }, status = { 182, 191, 124, 44 } },
   flight = { w = 220, column = 38, bar = 5, gap = 2, drop = 4, first = 16, step = 28, line = 16, button = 444,
     lines = {
       { { 122, 27 }, { 158, 27 }, { 200, 27 }, { 468, 27 } },

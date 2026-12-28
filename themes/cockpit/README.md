@@ -17,8 +17,8 @@ Not continuously tested by the Rotorflight team.
 | In flight | battery and capacity used; flight time; headspeed and governor; throttle and current; pack, cell and BEC voltage; link; ESC temperature, highest current; model, flights, total flight time |
 | After the flight | lowest battery level and capacity used; flight time; lowest link quality; highest current; and as bands with the figure now, the least and the most: headspeed for each profile flown, current, voltage per cell, BEC voltage, ESC temperature; voltage sags with the lowest cell voltage, highest temperature of the flight controller and power, transmitter power, skipped frames; model, flights, total flight time |
 
-The profiles stand at the top on every screen, the signal strength before and in the flight. The flight screen appears as soon as
-the model is armed.
+The profiles and the transmitter's own battery stand at the top on every screen, the signal strength before and in the flight. The
+transmitter's battery turns amber when it is low, at the warning set on the radio. The flight screen appears as soon as the model is armed.
 
 ### After the flight
 
@@ -44,23 +44,39 @@ It stands there only when something is wrong, and names the worst there is:
 | --- | --- |
 | LINK LOST | The link to the helicopter is gone. |
 | NO MAIN POWER | The main pack is gone while the flight controller still answers. Battery level and pack voltage are dashes then. |
-| LAND NOW | Armed, and the battery is at the critical mark or below. |
-| BATTERY LOW | Before and in the flight: the battery is at the warning mark or below; on the ground at the critical mark too. |
+| LAND NOW | Armed, and the battery is at the red level or below. |
+| BATTERY LOW | Before and in the flight: the battery is at the yellow level or below; on the ground at the red one too. |
 | LOW VOLTAGE | The pack is at the flight controller's minimum cell voltage or below. |
 | LINK with its per cent, ESC HOT | At the levels of your own announcements under *Settings* → *Audio* → *Events*, whether they are switched on or not. |
 | The ESC's own report | The ESC reports a warning or a fault. |
 | PACK NOT FULL | Before the flight: the pack you plugged in was not full. |
 | DISCONNECTED | After the flight: the link to the helicopter is gone. The figures of the flight stay. |
 
-The ring and the figure in it turn amber at the warning mark and red at the critical one.
+The ring and the figure in it turn amber and red at the levels set for all themes under *Settings* → *Dashboard* → *Theme*, *Battery
+yellow at* and *Battery red at*.
+
+### In full screen
+
+Two buttons stand at the top left: the first opens the quick menu, the second the suite's tool. The tool opens only while the model is
+disarmed, so its button is grey while it is armed. Four places open a page of the suite with more:
+
+| Press on | It opens |
+| --- | --- |
+| the battery ring | the battery |
+| the link | the link |
+| the rows under the headspeed, on 800x480 after the flight the bands at the left | the telemetry |
+| the place of the message under the rows | the status |
+
+Two thin angles mark each of them; the setting *Frames on tap areas* takes the angles away, the places stay. What the keys do is set on the
+settings page *Keys*; a short press on RTN leaves full screen.
 
 ## Settings
 
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | Colour scheme | As the suite, Dark, Light | As the suite | *As the suite* follows *Settings* → *General* → *Appearance*. |
-| Battery yellow at, Battery red at | 0 to 100 % | 25 and 10 % | The warning mark and the critical mark. Red never stands above yellow; 0 switches a mark off. |
 | Current scale | 150 A, 300 A | 300 A | The end of the current's dial. Above it the needle stays at the end and the digits go on. |
+| Frames on tap areas | on, off | on | Two thin angles at each place one can press in full screen. |
 | Row 1 to 3 | a value, or off | pack, cell, BEC voltage | The digits under the headspeed. On 800x480 the bands take their place after the flight. |
 | Below the flight time 1 and 2 | a value, or off | ESC temperature, highest current | Two small values. A second one that finds no room is left out, as on the smaller screens. |
 | Lower right 1 to 3 | a value, or off | model name, flights, total flight time | The three lines under the picture. |
@@ -68,8 +84,7 @@ The ring and the figure in it turn amber at the warning mark and red at the crit
 
 ## Good to know
 
-- **It needs a suite with the theme contract:** the snapshot 0.4.0 or later, and until that is out a suite built from
-  its master at `c2ea02a` or later. An older suite cannot load the theme and shows its *Default* theme instead.
+- **It needs the suite 0.4.0 or later.** An older suite cannot show the theme and shows its *Default* theme instead.
 - **On the card by hand:** the texts have to be put in first, then the theme goes into the folder
   `/SCRIPTS/RFSUITE/user/dashboard/cockpit/`. A card updated from an older suite may still use its old user folder.
   [By hand](../../README.md#by-hand) has the steps, and the start of that page says which folder counts.
@@ -83,9 +98,6 @@ The ring and the figure in it turn amber at the warning mark and red at the crit
 - While the link is gone in flight the suite shows its own waiting screen in place of any theme.
 - From 100 minutes on the flight time is in hours and minutes, and says so.
 - Temperatures and heights are shown in the units chosen under *Settings* → *Localization*.
-- **In full screen** two buttons stand at the top left: the first opens the quick menu, the second the suite's
-  tool. The tool opens only while the model is disarmed, so its button is grey while it is armed. What the keys
-  do is set on the settings page *Keys*; a short press on RTN leaves full screen.
 - A widget too small for the cockpit shows the battery as a figure over a bar, with the headspeed and the
   flight time beside it where they fit.
 

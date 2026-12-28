@@ -56,7 +56,7 @@ end
 --- the ground: the suite keeps the last reading of a field, so those need not be asked for again in the pass the
 --- flight begins in, which has enough to do.
 function Values.sources(phase, state, heard)
-  local list, named = { "temp_esc", "esc_status_live", "esc_status_live_level" }, { temp_esc = true }
+  local list, named = { "temp_esc", "esc_status_live", "esc_status_live_level", "tx_battery" }, { temp_esc = true }
   local function name(source)
     if source and not named[source] and not (heard and heard[source]) then list[#list + 1], named[source] = source, true end
   end
@@ -121,21 +121,18 @@ local function linkQuality(state)
   return lq
 end
 
--- What belongs to the pack that was flown, with the record of the flight it belongs to, taken once when the
--- flight is over: the live figures are the next pack's as soon as that is plugged in. The capacity used is not in
--- what the contract describes of the record. The cells are the count this widget took at the disarm, as the
--- suite's own themes take it, then the flight's; where there is neither, those of the pack that was on it when a
--- count first came.
+-- What belongs to the pack that was flown: the live figures are the next pack's as soon as that is plugged in. The
+-- capacity used is the flight's own figure. The cells are the count this widget took at the disarm, as the suite's own
+-- themes take it, then the flight's; where there is neither, those of the pack that was on it when a count first came.
 local landing = {}
 local function landed(state)
   local flight = state.flight or {}
   local record = flight.last or {}
   if landing.record ~= record then
-    landing.record, landing.used = record, positive(state.consumedMah)
-    landing.cells = nil
+    landing.record, landing.cells = record, nil
   end
   landing.cells = landing.cells or positive(state.batteryCellCount)
-  return landing.used, state.lastFlightEndingCells or flight.lastCells or landing.cells
+  return positive(record.maxConsumedMah), state.lastFlightEndingCells or flight.lastCells or landing.cells
 end
 
 --- One value as it came: live, or after the flight the flight's own.
@@ -185,19 +182,11 @@ local function seenOr(v, key, value)
 end
 
 local function options(state)
-  local config = state.themeConfig or OPTIONS
-  local function percent(key)
-    return math.max(0, math.min(100, floor((tonumber(config[key]) or OPTIONS[key]) + 0.5)))
-  end
-  local warn, critical = percent("fuel_low"), percent("fuel_crit")
-  critical = math.min(critical, warn)
-  -- A mark at 0 is switched off, so an empty battery does not reach it either.
-  if warn == 0 then warn = -1 end
-  if critical == 0 then critical = -1 end
+  local config, levels = state.themeConfig or OPTIONS, state.fuelLevels
   local look = config.look
   if look ~= "light" and look ~= "dark" then look = state.scheme end
   local scale = tonumber(config.scale) == 150 and 150 or 300
-  return look == "light" and "light" or "dark", warn, critical, scale
+  return look == "light" and "light" or "dark", levels.low, levels.critical, scale, config.marks ~= "off"
 end
 
 --- The clock as a whole number for the digits: minutes and seconds, from 100 minutes on hours and minutes.
@@ -229,7 +218,7 @@ function Values.update(phase, state, v)
   local derived, n, t = state.derived or {}, v.n, v.t
   -- What the pilot has chosen changes only with a new load of the theme, which clears `ids`.
   if not v.ids then
-    v.look, v.warn, v.critical, v.scale = options(state)
+    v.look, v.warn, v.critical, v.scale, v.marks = options(state)
     v.ids = chosen(state, phase)
   end
   v.heatUnit = state.units and state.units.temperature == "F" and "°F" or "°C"
@@ -354,7 +343,10 @@ function Values.update(phase, state, v)
   elseif matter == "fuel_critical" and state.armed ~= true then v.word = WORDS.fuel_warn
   else v.word = matter and WORDS[matter] or nil end
 
-  -- The line at the top.
+  -- The line at the top. The transmitter's own battery always stands there once it has been read.
+  local tx = state.txBattery
+  v.txKnown = seenOr(v, "tx", tx)
+  v.tx, v.txPart, v.txLow = tx and format("%.1f", tx.volts) or "--", tx and tx.percent or 0, tx ~= nil and tx.low == true
   local profile, rate = state.profile, state.rateProfile
   v.profile = profile and (rate and format("%d / %d", profile, rate) or format("%d", profile)) or nil
   local mode, governor = state.governorMode, read(state.governor, derived.Gov or heard.Gov)
@@ -377,7 +369,7 @@ function Values.update(phase, state, v)
   end
 
   return table.concat({ phase, v.look, v.warn, v.critical, v.scale, v.level, tostring(matter), v.ring, v.linkColor, v.linkKnown and "l" or "",
-    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.usedPlaces, seenOr(v, "used", n.used) and "u" or "", v.hours and "h" or "",
+    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.txKnown and #v.tx or "", v.usedPlaces, seenOr(v, "used", n.used) and "u" or "", v.hours and "h" or "",
     tostring(v.arm), #v.title, v.governor and #v.governor or 0, v.profile and #v.profile or 0, v.heatUnit, v.metreUnit,
     tostring(v.arming), tostring(v.reasons), derived.model_name or "", matter == "esc_status" and v.word or "", v.word and #v.word or 0, v.compact and "c" or "" }, "|")
 end

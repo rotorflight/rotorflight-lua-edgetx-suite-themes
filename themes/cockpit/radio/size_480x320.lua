@@ -1,7 +1,7 @@
 -- Where everything stands on a screen of 480x320; the fields are those of size_800x480.lua.
 return {
   w = 480, h = 320, small = SMLSIZE, ascent = 13, big = 40, little = 24, fade = 10, stroke = 6, gap = 3,
-  strip = { base = 18, x = 12, gap = 12, arm = 186, right = 468, room = 380 }, buttons = { x = 4, y = 2, side = 25, gap = 4, reach = 44 },
+  strip = { base = 18, x = 12, gap = 12, arm = 186, right = 468, room = 314, tx = { 16, 9, 4 } }, buttons = { x = 4, y = 2, side = 25, gap = 4, reach = 44 },
   lines = {
     { { 122, 56 }, { 158, 56 }, { 173, 30 }, { 468, 30 } },
     { { 240, 62 }, { 310, 62 }, { 345, 122 }, { 468, 122 } },
@@ -20,6 +20,7 @@ return {
   image = { x = 326, y = 130, w = 142, h = 118 }, picture = "480",
   foot = { x = 330, right = 468, base = 274, step = 18 },
   message = { x = 186, y = 234, w = 116, h = 38 },
+  mark = 9, press = { battery = { 9, 47, 155, 156 }, link = { 182, 24, 134, 46, 33 }, rows = { 182, 128, 136, 98 }, status = { 182, 231, 124, 44 } },
   -- The page with the figures of the last flight (`flight.lua`): `button` opens it and closes it again.
   flight = { w = 220, column = 38, bar = 6, gap = 2, drop = 5, first = 18, step = 32, line = 18, button = 443,
     lines = {

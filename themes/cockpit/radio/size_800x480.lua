@@ -3,7 +3,7 @@
 -- after the flight at `tag`.
 return {
   w = 800, h = 480, small = SMLSIZE, ascent = 18, big = 60, little = 34, fade = 16, stroke = 8, gap = 4,
-  strip = { base = 30, x = 24, gap = 24, arm = 318, right = 776, room = 620 }, buttons = { x = 8, y = 5, side = 38, gap = 6, reach = 56 },
+  strip = { base = 30, x = 24, gap = 24, arm = 318, right = 776, room = 525, tx = { 22, 12, 5 } }, buttons = { x = 8, y = 5, side = 38, gap = 6, reach = 56 },
   lines = {
     { { 200, 92 }, { 262, 92 }, { 287, 48 }, { 776, 48 } },
     { { 400, 92 }, { 510, 92 }, { 565, 188 }, { 776, 188 } },
@@ -22,6 +22,9 @@ return {
   image = { x = 532, y = 216, w = 244, h = 140 }, picture = "800",
   foot = { x = 548, right = 776, base = 416, step = 24 },
   message = { x = 318, y = 362, w = 176, h = 50 },
+  -- What one can press in full screen: x, y, width, height, and where its mark begins if not at the top.
+  mark = 14, press = { battery = { 24, 78, 244, 226 }, link = { 312, 38, 202, 52, 52 }, rows = { 312, 195, 202, 146 }, status = { 314, 358, 184, 58 },
+    bands = { 312, 96, 232, 176 }, after = { 314, 384, 184, 46 } },
   -- After the flight: the bands of `flight.lua` beside the instruments, in place of the headspeed, the rows
   -- and the picture. `w` is the width of a band, `column` of a figure, `drop` from the line to the blocks.
   flight = { w = 220, column = 50, bar = 7, gap = 3, drop = 7, first = 22, step = 38, line = 24, one = true,
