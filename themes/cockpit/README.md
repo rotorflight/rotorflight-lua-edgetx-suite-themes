@@ -1,0 +1,98 @@
+# Cockpit
+
+A dark cockpit with digits like a segment display: the battery as a ring of blocks, throttle and current
+on needle instruments, three voltages below the headspeed, and the picture of your model. Light for full sun.
+
+Not continuously tested by the Rotorflight team.
+
+| Before the flight | In flight | After the flight |
+| --- | --- | --- |
+| ![Before the flight](screenshots/preflight.png) | ![In flight](screenshots/inflight.png) | ![After the flight](screenshots/postflight.png) |
+
+## What it shows
+
+| Screen | Readings |
+| --- | --- |
+| Before the flight | battery and capacity used; ready to arm, or what blocks arming; throttle, current, headspeed; pack, cell and BEC voltage; link; ESC temperature; model, flights, total flight time |
+| In flight | battery and capacity used; flight time; headspeed and governor; throttle and current; pack, cell and BEC voltage; link; ESC temperature, highest current; model, flights, total flight time |
+| After the flight | lowest battery level and capacity used; flight time; lowest link quality; highest current; and as bands with the figure now, the least and the most: headspeed for each profile flown, current, voltage per cell, BEC voltage, ESC temperature; voltage sags with the lowest cell voltage, highest temperature of the flight controller and power, transmitter power, skipped frames; model, flights, total flight time |
+
+The profiles stand at the top on every screen, the signal strength before and in the flight. The flight screen appears as soon as
+the model is armed.
+
+### After the flight
+
+A band is a scale of blocks, lit from the least to the most of the flight, with a mark at the figure now. A
+reading the flight has no figure for has no band, so there is one for each profile (P1 to P3) that was flown.
+The voltage per cell takes the number of cells the pack had at the disarm. A voltage sag is counted each
+time the pack goes down to the flight controller's minimum cell voltage or below.
+
+On 800x480 all of it stands on one screen, in place of the picture. On the smaller screens the bands are a
+page of their own: in full screen the button at the upper right opens it and closes it again, and so does
+PAGE > where the radio-wide setting leaves that key to the theme and nothing is set for it on the page *Keys*.
+A short press on RTN closes it too. Armed again, it shows the flight screen.
+
+A zero in front of a figure is drawn weaker, so the figure is read at a glance. Dashes mean that a reading is
+gone, or that a figure has more digits than its place.
+
+### The message under the voltages
+
+It stands there only when something is wrong, and names the worst there is:
+
+| Message | When |
+| --- | --- |
+| LINK LOST | The link to the helicopter is gone. |
+| NO MAIN POWER | The main pack is gone while the flight controller still answers. Battery level and pack voltage are dashes then. |
+| LAND NOW | Armed, and the battery is at the critical mark or below. |
+| BATTERY LOW | Before and in the flight: the battery is at the warning mark or below; on the ground at the critical mark too. |
+| LOW VOLTAGE | The pack is at the flight controller's minimum cell voltage or below. |
+| LINK with its per cent, ESC HOT | At the levels of your own announcements under *Settings* → *Audio* → *Events*, whether they are switched on or not. |
+| The ESC's own report | The ESC reports a warning or a fault. |
+| PACK NOT FULL | Before the flight: the pack you plugged in was not full. |
+| DISCONNECTED | After the flight: the link to the helicopter is gone. The figures of the flight stay. |
+
+The ring and the figure in it turn amber at the warning mark and red at the critical one.
+
+## Settings
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Colour scheme | As the suite, Dark, Light | As the suite | *As the suite* follows *Settings* → *General* → *Appearance*. |
+| Battery yellow at, Battery red at | 0 to 100 % | 25 and 10 % | The warning mark and the critical mark. Red never stands above yellow; 0 switches a mark off. |
+| Current scale | 150 A, 300 A | 300 A | The end of the current's dial. Above it the needle stays at the end and the digits go on. |
+| Row 1 to 3 | a value, or off | pack, cell, BEC voltage | The digits under the headspeed. On 800x480 the bands take their place after the flight. |
+| Below the flight time 1 and 2 | a value, or off | ESC temperature, highest current | Two small values. A second one that finds no room is left out, as on the smaller screens. |
+| Lower right 1 to 3 | a value, or off | model name, flights, total flight time | The three lines under the picture. |
+| Top right | a value, or off | RSSI | The value at the top right. |
+
+## Good to know
+
+- **It needs a suite with the theme contract:** the snapshot 0.4.0 or later, and until that is out a suite built from
+  its master at `c2ea02a` or later. An older suite cannot load the theme and shows its *Default* theme instead.
+- **On the card by hand:** the texts have to be put in first, then the theme goes into the folder
+  `/SCRIPTS/RFSUITE/user/dashboard/cockpit/`. [By hand](../../README.md#by-hand) has the steps.
+- **The picture** is the one the suite finds for your model: a file in `/IMAGES` named like the craft, or the
+  picture set in the radio's model settings. One without a background looks best. It keeps its proportions; a
+  small one is enlarged and gets softer. Without one a helicopter in Rotorflight's design stands there.
+- A reading your helicopter does not send leaves its place empty. One that stops becomes dashes, or keeps its
+  last figure where the suite does; right after a new connection the suite still holds some figures of the one
+  before until new ones arrive. A battery consumption of 0 mAh is not shown, since it cannot be told from none.
+- On a nitro without a battery level the ring stays unlit.
+- While the link is gone in flight the suite shows its own waiting screen in place of any theme.
+- From 100 minutes on the flight time is in hours and minutes, and says so.
+- Temperatures and heights are shown in the units chosen under *Settings* → *Localization*.
+- **In full screen** two buttons stand at the top left: the first opens the quick menu, the second the suite's
+  tool. The tool opens only while the model is disarmed, so its button is grey while it is armed. What the keys
+  do is set on the settings page *Keys*; a short press on RTN leaves full screen.
+- A widget too small for the cockpit shows the battery as a figure over a bar, with the headspeed and the
+  flight time beside it where they fit.
+
+## Origin of the pictures
+
+The helicopter without a picture is rendered from the 3D model of the
+[Rotorflight Configurator](https://github.com/rotorflight/rotorflight-configurator) (`resources/models/bell_cw`,
+at 0647cbfc, GPL-3.0). Everything else is drawn by the theme.
+
+## Changes
+
+- **1.0.0** First version.

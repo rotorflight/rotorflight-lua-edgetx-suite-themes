@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "cockpit",
+  "name": "Cockpit",
+  "description": "Digits like a segment display, two needle instruments and a picture of your model, dark or light.",
+  "version": "1.0.0",
+  "maintainers": ["flugifix"],
+  "contract": 1,
+  "suite": { "tested": [] },
+  "resolutions": ["800x480", "480x320", "480x272"],
+  "languages": ["en", "de"],
+  "licence": "GPL-3.0-only",
+  "status": "active"
+}

@@ -1,0 +1,35 @@
+-- Where everything stands on a screen of 800x480. `base` is the line a text stands on, `y` the top of a
+-- number, `right` its right edge; a unit stands at `unit` on the same line as its digits, the word MIN or MAX
+-- after the flight at `tag`.
+return {
+  w = 800, h = 480, small = SMLSIZE, ascent = 18, big = 60, little = 34, fade = 16, stroke = 8, gap = 4,
+  strip = { base = 30, x = 24, gap = 24, arm = 318, right = 776, room = 620 }, buttons = { x = 8, y = 5, side = 38, gap = 6, reach = 56 },
+  lines = {
+    { { 200, 92 }, { 262, 92 }, { 287, 48 }, { 776, 48 } },
+    { { 400, 92 }, { 510, 92 }, { 565, 188 }, { 776, 188 } },
+    { { 336, 436 }, { 494, 436 }, { 524, 384 }, { 776, 384 } },
+  },
+  ring = { x = 146, y = 196, r = 110 },
+  used = { right = 194, y = 138, unit = 200 }, fuel = { right = 194, y = 194, unit = 200 },
+  left = { x = 118, y = 414, r = 76, needle = 62, text = 96, figures = { 0, 20, 40, 60, 80, 100 },
+    label = 24, right = 138, digits = 430, unit = 144 },
+  amp = { x = 238, y = 380, r = 70, needle = 25, text = 46, figures = { [150] = { 0, 30, 60, 90, 120, 150 }, [300] = { 0, 60, 120, 180, 240, 300 } }, right = 274, digits = 430, unit = 280, tag = { 280, 447 } },
+  link = { x = 318, base = 76, blocks = 370, pitch = 14, wide = 10 },
+  rpm = { right = 492, y = 116, unit = 498, tag = { 318, 108 } },
+  rows = { x = 318, right = 492, unit = 498, to = 510, y = 203, step = 48, rule = 196 },
+  time = { x = 584, right = 776, base = 76, y = 86 }, info = { x = 584, base = 172 },
+  arming = { x = 584, y = 82, font = MIDSIZE, reasons = 124 },
+  image = { x = 532, y = 216, w = 244, h = 140 }, picture = "800",
+  foot = { x = 548, right = 776, base = 416, step = 24 },
+  message = { x = 318, y = 362, w = 176, h = 50 },
+  -- After the flight: the bands of `flight.lua` beside the instruments, in place of the headspeed, the rows
+  -- and the picture. `w` is the width of a band, `column` of a figure, `drop` from the line to the blocks.
+  flight = { w = 220, column = 50, bar = 7, gap = 3, drop = 7, first = 22, step = 38, line = 24, one = true,
+    lines = {
+      { { 200, 92 }, { 262, 92 }, { 287, 48 }, { 776, 48 } },
+      { { 400, 92 }, { 540, 92 }, { 595, 188 }, { 776, 188 } },
+      { { 336, 436 }, { 494, 436 }, { 524, 384 }, { 776, 384 } },
+    },
+    left = { x = 318, base = 112 }, right = { x = 556, base = 212 }, info = 598, pairs = { x = 318, right = 535, base = 300, rule = 279 },
+    message = { x = 318, y = 388, w = 176, h = 38 } },
+}
