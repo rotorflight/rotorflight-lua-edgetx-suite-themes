@@ -3,6 +3,9 @@
 --   cd <suite checkout>
 --   lua5.3 <this repository>/tools/measure_theme.lua <theme's radio/ folder> <id> [<W>x<H>]
 --
+-- A theme whose init.lua names another file than preflight.lua for `preflight` is measured with that
+-- name in the environment variable THEME_PREFLIGHT, as tools/suite_checks.py sets it.
+--
 -- bin/accounting/measure.lua measures every folder under the suite's shipped-theme folder, so
 -- tools/suite_checks.py copies the theme there first (as `under-test`). A theme from this
 -- repository loads its own helper files from the user theme folder, which the measurement's
@@ -45,18 +48,9 @@ if not token or token == "" then
 end
 local printLine = print
 
--- The preflight module the theme's init.lua names (preflight.lua when it names none).
-local preflightFile = "preflight.lua"
-do
-  local f = io.open(radio .. "/init.lua", "r")
-  if f then
-    local text = f:read("a")
-    f:close()
-    text = text:gsub("%-%-[^\n]*", "")
-    preflightFile = text:match('[%s,{]preflight%s*=%s*"([^"]+)"')
-      or text:match("[%s,{]preflight%s*=%s*'([^']+)'") or preflightFile
-  end
-end
+-- The preflight module the theme's init.lua names. suite_checks.py reads it there, where strings and
+-- comments are told apart, and hands it over; without that it is the file a theme has by default.
+local preflightFile = os.getenv("THEME_PREFLIGHT") or "preflight.lua"
 local preflightRan = false
 
 local function copyTheme(dest)

@@ -262,7 +262,12 @@ def measure_once(tid, radio, checkout, tag, res, red):
     try:
         shutil.copytree(radio, target)
         print(f"{tid}: suite {tag}: instruction cost at {res} (zone {zone or '800x458, as the suite measures'})")
-        r = subprocess.run(args, cwd=checkout, input=token + "\n", capture_output=True, text=True)
+        preflight, init = "preflight.lua", os.path.join(radio, "init.lua")
+        if os.path.isfile(init):  # without it the theme does not load, which the measurement says
+            with open(init, encoding="utf-8") as f:
+                preflight = lint_themes.init_facts(f.read())["preflight"] or preflight
+        r = subprocess.run(args, cwd=checkout, input=token + "\n", capture_output=True, text=True,
+                           env={**os.environ, "THEME_PREFLIGHT": preflight})
     finally:
         shutil.rmtree(target, ignore_errors=True)
     done = completed_output(r.stdout, token)
