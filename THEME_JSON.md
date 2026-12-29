@@ -31,7 +31,13 @@ them too. The CI check compares them.
   "id": "night-ops",
   "name": "Night Ops",
   "description": "High-contrast dark theme with a large headspeed arc.",
+  "about": "For flying at dusk. A headspeed arc fills the middle of the screen, with the battery and the flight time in large digits below it. After the flight it shows the lowest and the highest readings.",
   "version": "1.2.0",
+  "changes": [
+    { "version": "1.2.0", "text": "The ESC temperature can stand in the corner." },
+    { "version": "1.1.0", "text": "A page of settings, with the colour of the arc." },
+    { "version": "1.0.0", "text": "First version." }
+  ],
   "maintainers": ["octocat"],
   "contract": 1,
   "suite": { "tested": ["snapshot/0.4.0"] },
@@ -50,7 +56,9 @@ them too. The CI check compares them.
 | `id` | yes | string | Equal to the folder name under `themes/`. `^[a-z0-9][a-z0-9-]{1,23}$`: lower case letters, digits and `-`, 2 to 24 characters, and not a name Windows reserves (`con`, `prn`, `aux`, `nul`, `com1`-`com9`, `lpt1`-`lpt9`). It is also the folder name on the radio. See *The id* below. |
 | `name` | yes | string | The display name, at most 24 characters. It must equal `name` in `radio/init.lua`. No quote and no backslash. |
 | `description` | yes | string | One sentence, at most 120 characters, in English. |
-| `version` | yes | string | `MAJOR.MINOR.PATCH`. It must go up with every change under `radio/` or `i18n/`. |
+| `about` | no | string | What a pilot can expect of the theme, in a few sentences: 1 to 600 characters, in English. See *What the updater tells a pilot* below. |
+| `version` | yes | string | `MAJOR.MINOR.PATCH`, each of one to six digits. It must go up with every change under `radio/` or `i18n/`. |
+| `changes` | no | array of objects | What is new, the newest version first: for each one its `version` and a `text` of 1 to 200 characters, in English. 1 to 20 entries, so the oldest go; the first one is the current `version`, and none stands there twice. |
 | `maintainers` | yes | array of strings | GitHub handles without `@`, at least one. The first is the main contact. |
 | `contract` | yes | integer | The version of the suite's theme contract the theme needs, from 1, and the same `contract` in `radio/init.lua`. The suite's contract page says what each version brought. Take the lowest that has what the theme uses: every suite with that version or a later one can run it. |
 | `suite.tested` | yes | array of strings | Published suite releases this exact theme version was run on, on a radio or in the radio system's simulator, by their full release tag, for example `snapshot/0.4.0`. No branch names. |
@@ -70,6 +78,18 @@ What the manifest does **not** carry, on purpose:
   whatever PNG files `screenshots/` holds.
 - **A minimum suite version.** `contract` says what the theme needs and `suite.tested` what was
   tried; anything more would be a guess.
+
+## What the updater tells a pilot
+
+The updater shows `description`, `about` and `changes` in the details of a theme, and with an update the
+changes since the version on the card. A theme without `about` or `changes` is shown without them.
+
+- Both are plain text of one line: no line break, and no Markdown or HTML, which the updater shows as it
+  stands. Write for the pilot: what they see, not how it is made.
+- **They are written here, and the theme's `README.md` says the same.** `about` is the first paragraph under
+  its title, and `changes` is the list under `## Changes`, an item `- **<version>** <text>` for each entry and nothing
+  else. On the page both may be wrapped. CI compares the two, and prints what has to be on the page where they differ.
+- Correcting one of these texts needs no new version.
 
 ## The id
 

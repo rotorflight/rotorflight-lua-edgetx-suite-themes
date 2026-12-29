@@ -1,6 +1,7 @@
 # My Theme
 
-One or two sentences: who the theme is for and what makes it different.
+A few sentences on what a pilot can expect: who the theme is for, what its screens show, and what makes
+it different.
 
 Not continuously tested by the Rotorflight team.
 

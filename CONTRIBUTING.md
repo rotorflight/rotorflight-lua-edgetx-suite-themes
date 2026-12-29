@@ -52,12 +52,14 @@ themes/<id>/
 field, a page that presents the theme, the three phases of a flight with a file they share, and a
 settings page with one option. To make it yours:
 
-1. Rename the folder to your id, and set `id`, `name`, `description`, `maintainers` and
+1. Rename the folder to your id, and set `id`, `name`, `description`, `about`, `maintainers` and
    `suite.tested` in `theme.json`. `snapshot/0.0.0` there stands for the release you tested with.
 2. Set the same `name` in `radio/init.lua`, and change the phases to what you want to show.
 3. Take the three screenshots into `screenshots/`. The template has none.
-4. Fill in `README.md` (the line *Not continuously tested ...* stays as it is): what each screen shows, the settings, what a pilot should know. It does not
-   repeat what `theme.json` says (maintainer, screen sizes, languages, tested releases).
+4. Fill in `README.md` (the line *Not continuously tested ...* stays as it is): what each screen shows, the settings, what a pilot should know. Its
+   first paragraph is `about` and its list of changes `changes`, both word for word as in `theme.json` where that has them
+   ([THEME_JSON.md](THEME_JSON.md#what-the-updater-tells-a-pilot)). It does not
+   repeat what else `theme.json` says (maintainer, screen sizes, languages, tested releases).
 
 ## What the theme must do
 
@@ -246,7 +248,7 @@ have it.
    maintainer does not answer within 30 days, the repository's maintainers may decide.
 
 Every change under `radio/` or `i18n/` raises `version` in `theme.json`. The updater uses it to offer an
-update.
+update. A theme with `changes` says there what is new in that version; the updater shows it with the update.
 
 A change to the rules, the checks or `tools/` is a pull request of its own, without a theme in
 it.
