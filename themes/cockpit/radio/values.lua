@@ -31,8 +31,9 @@ local WORDS = {
 }
 
 local NONE = {}
--- The sensors behind the fixed fields that every screen of the ground and the flight shows.
-local FIELDS = { "Hspd", "Gov", "Curr", "Thr%" }
+-- The sensors behind the fixed fields that every screen of the ground and the flight shows, by the names the flight
+-- controller's sensors have: the suite's own word for a field, as throttle_percent, answers 0 for one never read.
+local FIELDS = { "Hspd", "Gov", "Curr", "Thr" }
 
 -- The values that tell of the link itself: without one they say nothing any more.
 local OF_LINK = { link = true, rssi = true, rsnr = true, tq = true, tx_power = true }
@@ -334,7 +335,7 @@ function Values.update(phase, state, v)
   if after then rpm, throttle, current = record.maxRpm, record.minLq, record.maxCurrent
   else
     rpm, current = read(state.rpm, derived.Hspd or heard.Hspd), read(state.current, derived.Curr or heard.Curr)
-    throttle = read(state.throttlePercent, derived["Thr%"] or heard["Thr%"])
+    throttle = read(state.throttlePercent, derived.Thr or heard.Thr)
   end
   n.rpm = rpm and floor(rpm + 0.5) or nil
   n.left = throttle and math.max(0, floor(throttle + 0.5)) or nil
