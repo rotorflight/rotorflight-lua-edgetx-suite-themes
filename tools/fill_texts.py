@@ -54,9 +54,11 @@ def prepare(theme, suite_root, language, out):
     language the suite does not have takes the suite's texts in English."""
     if not lint.LANGUAGE_RE.match(language):
         return f"{language!r} is no language code"
-    table = os.path.join(suite_root, *lint.language_table("edgetx", language).split("/"))
+    # Whichever suite the checkout is of: each keeps its tables in a form of its own.
+    suite = "edgetx" if os.path.isfile(os.path.join(suite_root, *lint.language_table("edgetx", "en").split("/"))) else "ethos"
+    table = os.path.join(suite_root, *lint.language_table(suite, language).split("/"))
     if not os.path.isfile(table):
-        table = os.path.join(suite_root, *lint.language_table("edgetx", "en").split("/"))
+        table = os.path.join(suite_root, *lint.language_table(suite, "en").split("/"))
     if not os.path.isfile(table):
         return f"the suite has no English table: {table}"
     if inside(out, theme):
@@ -85,7 +87,16 @@ def prepare(theme, suite_root, language, out):
     resolver = os.path.join(suite_root, ".vscode", "scripts", "resolve_i18n_tags.py")
     r = subprocess.run([sys.executable, resolver, "--json", table, "--root", out], capture_output=True,
                        text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
-    return None if r.returncode == 0 else f"the suite's resolver failed: {(r.stdout + r.stderr).strip()[-400:]}"
+    if r.returncode != 0:
+        return f"the suite's resolver failed: {(r.stdout + r.stderr).strip()[-400:]}"
+    # The resolver leaves a key it does not know as it is, and calls that a success.
+    left = set()
+    for base, _, files in os.walk(out):
+        for name in files:
+            if name.lower().endswith(".lua"):
+                with open(os.path.join(base, name), encoding="utf-8") as f:
+                    left.update(re.findall(r"@i18n\(\s*([^()@]*?)\s*\)", f.read()))
+    return f"the suite has no text in {language!r} for: {', '.join(sorted(left))}" if left else None
 
 
 def self_test():
@@ -98,15 +109,16 @@ def self_test():
     ok = ok and inside(os.path.join(here, "radio", "x"), here) and not inside(os.path.join("themes", "foobar"), here)
     # A language the suite has a table for takes it, one it has none for takes the English one; the
     # theme's own text is there in both. The stand-in for the suite's resolver notes the table it got.
-    with tempfile.TemporaryDirectory() as tmp:
+    for ending in (".lua", ".json"):
+      with tempfile.TemporaryDirectory() as tmp:
         suite, theme = os.path.join(tmp, "suite"), os.path.join(tmp, "foo")
         for folder in (os.path.join(suite, ".vscode", "scripts"), os.path.join(suite, "src", "rfsuite", "i18n"),
                        os.path.join(theme, "radio"), os.path.join(theme, "i18n")):
             os.makedirs(folder)
         for path, text in ((os.path.join(suite, ".vscode", "scripts", "resolve_i18n_tags.py"),
                             "import os, sys\nopen(os.path.join(sys.argv[4], 'table'), 'w').write(os.path.basename(sys.argv[2]))\n"),
-                           (os.path.join(suite, "src", "rfsuite", "i18n", "en.lua"), "return {}"),
-                           (os.path.join(suite, "src", "rfsuite", "i18n", "de.lua"), "return {}"),
+                           (os.path.join(suite, "src", "rfsuite", "i18n", "en" + ending), "{}"),
+                           (os.path.join(suite, "src", "rfsuite", "i18n", "de" + ending), "{}"),
                            (os.path.join(theme, "radio", "init.lua"), 'return "@i18n(theme.a)@"'),
                            (os.path.join(theme, "i18n", "en.json"), '{"a": "one"}'),
                            (os.path.join(theme, "i18n", "it.json"), '{"a": "uno"}'),
@@ -115,7 +127,7 @@ def self_test():
                            (os.path.join(theme, "i18n", "en.json backup"), "{")):
             with open(path, "w", encoding="utf-8") as f:
                 f.write(text)
-        for language, table, text in (("en", "en.lua", "one"), ("de", "de.lua", "one"), ("it", "en.lua", "uno")):
+        for language, table, text in (("en", "en" + ending, "one"), ("de", "de" + ending, "one"), ("it", "en" + ending, "uno")):
             out = os.path.join(tmp, "out-" + language)
             why = prepare(theme, suite, language, out)
             got_table = got_text = None
@@ -129,6 +141,9 @@ def self_test():
                 ok = False
         ok = ok and prepare(theme, suite, "fr", os.path.join(tmp, "out-fr")) is not None
         ok = ok and prepare(theme, suite, "../x", os.path.join(tmp, "bad")) is not None
+        with open(os.path.join(theme, "radio", "init.lua"), "w", encoding="utf-8") as f:
+            f.write('return "@i18n(widgets.none)@"')
+        ok = ok and "widgets.none" in (prepare(theme, suite, "en", os.path.join(tmp, "left")) or "")
     print("self-test: " + ("ok" if ok else f"FAIL, got {got!r}, missing {missing}"))
     return ok
 
