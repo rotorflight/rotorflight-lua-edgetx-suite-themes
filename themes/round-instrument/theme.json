@@ -4,8 +4,9 @@
   "name": "Round Instrument",
   "description": "A calm round battery gauge with the headspeed and the flight time beside it, dark or light.",
   "about": "A calm dashboard around one round battery gauge. In flight the headspeed stands on its left and the flight time on its right, with readings of your choice below. The top right names the most urgent problem. Before and in flight it says ALL OK, but only when battery, voltage and link have been read and are good. After the flight the lowest and the highest readings stand beside the gauge. In full screen a press on the gauge, the link or the readings opens a page with more. Dark for the evening, light for full sun.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "changes": [
+    { "version": "0.1.1", "text": "The throttle shows at 0 % too." },
     { "version": "0.1.0", "text": "First version." }
   ],
   "maintainers": ["flugifix"],

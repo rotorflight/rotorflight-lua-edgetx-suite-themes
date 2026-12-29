@@ -19,7 +19,7 @@ return {
   bec_voltage = { title = "@i18n(app.pages.setup_blackbox.log_bec)@", unit = "V", digits = 1, field = "bec_voltage" },
   bec_current = { title = "@i18n(widgets.dashboard.fields.bec_current_title)@", unit = "A", digits = 1, source = "Ibec" },
   bec_temp = { title = "@i18n(widgets.dashboard.fields.bec_temp_title)@", heat = true, source = "Tbec" },
-  throttle = { title = "@i18n(widgets.dashboard.fields.throttle_title)@", unit = "%", field = "throttlePercent", sensor = "Thr%" },
+  throttle = { title = "@i18n(widgets.dashboard.fields.throttle_title)@", unit = "%", field = "throttlePercent", sensor = "Thr" },
   tail_speed = { title = "@i18n(widgets.dashboard.fields.tail_speed_title)@", unit = "rpm", source = "Tspd" },
   altitude = { title = "@i18n(widgets.dashboard.fields.altitude_title)@", metres = true, field = "altitude", sensor = "Alt" },
   link = { title = "@i18n(theme.link)@" },

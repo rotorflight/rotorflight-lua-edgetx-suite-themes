@@ -148,4 +148,5 @@ everybody; only the altitude takes the place of the highest power where it has b
 
 ## Changes
 
+- **0.1.1** The throttle shows at 0 % too.
 - **0.1.0** First version.
