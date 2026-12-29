@@ -77,13 +77,23 @@ requireModule("widgets/dashboard.lua").init({})
 local dashboard = H.registered.widgets[1]
 local widget = dashboard.create()
 
--- What is drawn, to see a screen that stays empty. What the dashboard lays over a theme does not count.
-local drawn = 0
+-- What is drawn, to see a screen that stays empty. What the dashboard lays under and over a theme
+-- does not count.
+local drawn, grounding = 0, false
+local utils = requireModule("widgets/dashboard/context.lua").widgets.dashboard.utils
+for _, name in ipairs({"setBackgroundColourBasedOnTheme", "drawScreenBorder"}) do
+  local lay = assert(utils[name])
+  utils[name] = function(...)
+    grounding = true
+    lay(...)
+    grounding = false
+  end
+end
 for _, name in ipairs({"drawText", "drawNumber", "drawLine", "drawRectangle", "drawFilledRectangle", "drawCircle", "drawFilledCircle",
-    "drawFilledTriangle", "drawAnnulusSector", "drawBitmap", "drawMask"}) do
+    "drawFilledTriangle", "drawAnnulusSector", "drawBitmap", "drawMask", "drawPoint", "drawTriangle", "renderQrCode"}) do
   local draw = lcd[name]
   lcd[name] = function(...)
-    if not debug.getinfo(2, "S").source:find("widgets/dashboard.lua", 1, true) then drawn = drawn + 1 end
+    if not grounding and not debug.getinfo(2, "S").source:find("widgets/dashboard.lua", 1, true) then drawn = drawn + 1 end
     return draw(...)
   end
 end
@@ -99,7 +109,7 @@ end
 local manifest = loadfile(USER .. "init.lua")()
 local rows = {}
 local function phase(name, file, mode, armed, connected)
-  local wakeup, paint = 0, 0
+  local wakeup, paint, empty = 0, 0, false
   local function ticks(n)
     for i = 1, n do
       H.advance(0.05)
@@ -113,6 +123,7 @@ local function phase(name, file, mode, armed, connected)
       drawn = 0
       paint = math.max(paint, call("paint"))
     end
+    empty = empty or drawn == 0
   end
   ticks(40)
   local x, y = H.window.w // 2, H.window.h // 2
@@ -125,7 +136,7 @@ local function phase(name, file, mode, armed, connected)
     ticks(12)
   end
   if not loadedFiles[manifest[file] or file .. ".lua"] then say(name .. ": its file was not loaded") end
-  if drawn < 2 then say(name .. ": nothing is drawn") end
+  if empty then say(name .. ": nothing is drawn") end
   rows[#rows + 1] = string.format("  %-10s wakeup %6d  paint %6d", name, wakeup, paint)
 end
 H.start()

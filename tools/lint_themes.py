@@ -539,7 +539,7 @@ def plain_text_problems(text, filename):
             continue
         value = text[a + 1:b]
         # A format such as %.1f is no word.
-        if set(re.findall(r"[A-Za-z]+", re.sub(r"%[-+#0-9.]*[A-Za-z%]", " ", value))) - UNITS and MARKER_START not in value:
+        if set(re.findall(r"[A-Za-z]+", re.sub(r"%[-+#0-9.]*[aAcdeEfgGioqsuxX%]", " ", value))) - UNITS and MARKER_START not in value:
             field = TEXT_FIELD_RE.search(text[max(0, a - 40):a]).group(1)
             out.append(f"'{field}' is plain text ({value[:40]!r}); text a pilot reads is a translation marker")
     return out
@@ -719,7 +719,7 @@ def init_facts(text):
     # Lua takes the last of two entries, and this would name the first.
     if len([m for m in re.finditer(r"(?<![\w.])contract\s*=(?!=)", code) if not any(a < m.start() < b for a, b, _ in spans)]) > 1:
         number = None
-    return {"files": [f for f in map(field, ("preflight", "inflight", "postflight", "configure")) if f], "name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
+    return {"files": [f for f in map(field, ("preflight", "armed", "inflight", "postflight", "offline", "configure")) if f is not None], "name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
 
 
 STATE_RE = re.compile(r"(?<![\w.:])state\s*\.\s*([A-Za-z_]\w*)")
@@ -914,8 +914,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
             if facts.get("name") != name:
                 bad(f"name in init.lua ({facts.get('name')!r}) differs from theme.json ({name!r})")
             for file in facts["files"]:
-                if not os.path.isfile(os.path.join(radio, file)):
-                    bad(f"init.lua names {file!r}, which is not in radio/")
+                if re.search(r"[\\:]|^/|(?:^|/)\.\.?(?:/|$)", file) or not os.path.isfile(os.path.join(radio, file)):
+                    bad(f"init.lua names {file!r}, which is no file in radio/")
             if internals:
                 contract = m.get("contract")
                 if type(contract) is not int or contract < 1:
@@ -1624,6 +1624,14 @@ def self_test(own_suite):
         if not any("init.lua names 'none.lua'" in p for p in found):
             print(f"FAIL a file that init.lua names and that is not there stayed green ({found})")
             failures += 1
+        for entry in ('configure = "../README.md"', 'armed = "none.lua"', 'offline = "none.lua"', 'offline = ""', 'armed = "./init.lua"'):
+            with open(os.path.join(t, "radio", "init.lua"), "w") as f:
+                f.write("local other = { " + entry + " }\n" + named)
+            found = run([t], "edgetx", None, root, no_luac=True, quiet=True)
+            key_cases += 1
+            if not any("init.lua names " in p for p in found):
+                print(f"FAIL {entry} in init.lua stayed green ({found})")
+                failures += 1
         # And where a text looks like an entry of the manifest.
         for text in ("'preflight = \"init.lua\", contract = 7, name = \"No\"'", "[[\npreflight = \"init.lua\"\ncontract = 7,\nname = \"No\"]]",
                      '"preflight = \'init.lua\', contract = 7, name = \'No\'"', "'name = \"'", "'preflight = \"'", '1\nlocal b = 2'):
@@ -1810,6 +1818,7 @@ def self_test(own_suite):
             "local r = lcd.drawTex": "uses `lcd.drawTex`",
             'local r = lcd.loadBitmap("a.png")': "uses `lcd.loadBitmap`",
             'local r = { title = "%.1f" }': None,
+            'local r = { title = "50%L" }': "is plain text",
             'local r = { title = "Volts %.1f" }': "is plain text",
             "local r = suite.run": "as a plain string",
             'suite.load("init.lua", 1)': "the name of the file alone",

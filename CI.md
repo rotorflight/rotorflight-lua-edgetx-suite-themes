@@ -64,8 +64,8 @@ out **at that tag**:
 - at the **newest** listed release, the theme as it is installed: its texts are put in with
   `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. A language that fails
   there is red and does not stop the others; without an English copy that compiles, what follows is not run. The theme
-  rules and the instruction cost below run on the English copy. A theme that breaks a rule of the first
-job at a listed release is not copied and not run.
+  rules and the instruction cost below run on the English copy. A theme that the rules refuse at a listed
+release is not copied and not run.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new
 suite release turns nothing red by itself: a theme is checked against a new version only when a
