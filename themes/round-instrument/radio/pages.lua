@@ -355,7 +355,7 @@ function PAGES.telemetry(f, page)
           -- Nothing kept yet is nothing to show.
           if (least == "-" or least == "") and (most == "-" or most == "") then said = ""
           elseif lowest and highest then said = least .. " / " .. most
-          else said = lowest and "min " .. least or "max " .. most end
+          else said = lowest and "@i18n(theme.min)@ " .. least or "@i18n(theme.max)@ " .. most end
         end
         return said
       end, look.muted, f.small, LEFT)

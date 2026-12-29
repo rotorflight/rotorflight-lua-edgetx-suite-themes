@@ -24,7 +24,7 @@ local WORDS = {
   ok = "@i18n(theme.all_ok)@", link_lost = "@i18n(theme.link_lost)@",
   no_power = "@i18n(theme.no_power)@", fuel_critical = "@i18n(theme.land_now)@",
   fuel_warn = "@i18n(widgets.dashboard.battery)@", voltage = "@i18n(theme.low_voltage)@",
-  link = "@i18n(theme.link)@", esc_temp = "@i18n(theme.esc_hot)@", esc_status = "ESC",
+  link = "@i18n(theme.link)@", esc_temp = "@i18n(theme.esc_hot)@", esc_status = "@i18n(theme.esc)@",
 }
 
 -- What stands under the ring: the four values of the row and the four small ones, by the pilot's choice.
