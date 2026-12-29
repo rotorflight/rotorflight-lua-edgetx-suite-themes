@@ -18,7 +18,7 @@ It reads every theme folder and fails on:
 
 | Check | Rule |
 | --- | --- |
-| Manifest | `theme.json` present and valid; every required field with the right type and form; `id` equal to the folder name; ids unique ([THEME_JSON.md](THEME_JSON.md)) |
+| Manifest | `theme.json` present and valid; every required field with the right type and form; `id` equal to the folder name; ids unique; `about` and `changes`, where a theme has them, within their limits, and `changes` from the current version down ([THEME_JSON.md](THEME_JSON.md)) |
 | Folder | nothing besides `theme.json`, `README.md`, `radio/`, `screenshots/`, `i18n/` |
 | Name | `name` in `radio/init.lua` equal to `name` in `theme.json` |
 | Lua | every `.lua` in `radio/` accepted by `luac5.3 -p`; no compiled chunks; no string naming the suite's shipped-theme folder (`dashboard/themes/`), which a theme running from the user folder cannot reach |
@@ -27,7 +27,7 @@ It reads every theme folder and fails on:
 | Markers | every translation marker is one of the two accepted forms, `@i18n(<key>)@` or `@i18n(<key>):upper()@`, inside one double-quoted string; not in a comment, not right after a backslash, `\z` or an escape of one or two digits; two in a row have an `@` each (`...)@@i18n(...`) |
 | Own texts | `i18n/<language>.json`: valid, no key twice; `en.json` with exactly the `theme.` keys the code uses; no key in another language that English lacks; every key in each language of `languages`; the same `%` sequences in every language |
 | Text | no plain string written straight into a `title`, `subtitle`, `label` or `text` field outside `configure.lua` (whose labels are keys by the suite's contract); a unit such as `V` or `mAh` is no text; text a theme draws by other routes is the review's to check |
-| Page | `README.md` present, showing the three phase screenshots, with the line *Not continuously tested by the Rotorflight team.*, or *Maintained by Rotorflight.* for a theme in `maintained.json` |
+| Page | `README.md` present, showing the three phase screenshots, with the line *Not continuously tested by the Rotorflight team.*, or *Maintained by Rotorflight.* for a theme in `maintained.json`; its first paragraph is `about` and what stands under `## Changes` is `changes`, for a theme that has them |
 | Marked themes | `maintained.json` is a sorted list of ids, none twice, each with a folder under `themes/`; a pull request that changes it changes nothing else of a theme but its `README.md` |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
 | Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, no file or folder called `installed.json` or `.DS_Store`, beginning with `._` or ending with `.crswap`: the updater leaves such a theme out |

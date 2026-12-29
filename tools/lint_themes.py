@@ -53,6 +53,9 @@ What it checks, per theme folder:
     page on the theme contract at that checkout (CONTRACT_PAGE);
   * README.md, the page that presents the theme: present, it shows the three phase screenshots and
     has the line TESTED_LINE, or MAINTAINED_LINE for a theme in maintained.json;
+  * `about` and `changes` in theme.json, where a theme has them: plain text of one line within the
+    limits, `changes` from the current version down; README.md says the same, `about` as its first
+    paragraph and `changes` as all there is under "## Changes";
   * maintained.json, the themes the Rotorflight team maintains: a sorted list of ids, none twice, each
     with its folder; with --base: not changed together with anything of a theme but its page;
   * screenshots: screenshots/preflight.png, inflight.png and postflight.png present, of one size; every PNG in
@@ -94,7 +97,7 @@ ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{1,23}$")
 RESERVED = {"con", "prn", "aux", "nul"} | {f"com{i}" for i in range(1, 10)} | {f"lpt{i}" for i in range(1, 10)}
 BAD_NAME_RE = re.compile(r'[\\:*?"<>|\x00-\x1f]')
 HANDLE_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
-VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
+VERSION_RE = re.compile(r"^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}\Z")  # as the updater reads it
 # A suite release tag, written in full: snapshot/0.3.0, release/2.3.0-RC2, snapshot/2.3.1-20260908.
 SUITE_TAG_RE = re.compile(r"^(?:snapshot|release)/\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$")
 LANGUAGE_RE = re.compile(r"^[a-z]{2}(?:-[a-z]{2})?$")
@@ -153,6 +156,8 @@ SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
 TESTED_LINE = "Not continuously tested by the Rotorflight team."
 MAINTAINED_LINE = "Maintained by Rotorflight."
 MAINTAINED = "maintained.json"
+# What the updater shows of a theme beside its description: tools/theme_index.py there has the same limits.
+ABOUT_LIMIT, CHANGES, CHANGE_LIMIT = 600, 20, 200
 # The updater takes 1024 KB, counted with the texts of the language put in (MAX_BYTES in its standalone/themes.py), so
 # this leaves room for them. CI.md and CONTRIBUTING.md name the figure.
 RADIO_LIMIT = 1000 * 1024
@@ -647,6 +652,56 @@ def suite_contract(suite_root):
     return int(m.group(1)) if m else 0
 
 
+def version_key(version):
+    """Its three numbers, None for what is no version."""
+    return tuple(map(int, version.split("."))) if isinstance(version, str) and VERSION_RE.match(version) else None
+
+
+def line_problem(text, limit):
+    """What is wrong with a text the updater shows as one line of plain text, None if nothing is."""
+    if not isinstance(text, str) or not text.strip() or len(text) > limit:
+        return f"must be a text of 1 to {limit} characters"
+    if re.search(r"[\x00-\x1f\x7f-\x9f\u2028\u2029\ud800-\udfff]", text):
+        return "holds a control character, such as a line break, or half a character (\\ud800 to \\udfff)"
+    return None
+
+
+def changes_problem(changes, version):
+    """What is wrong with `changes`, None if nothing is."""
+    if not isinstance(changes, list) or not 0 < len(changes) <= CHANGES or not all(isinstance(x, dict) for x in changes):
+        return f"must be a list of 1 to {CHANGES} entries, each with a 'version' and a 'text'"
+    keys = [version_key(x.get("version")) for x in changes]
+    if None in keys:
+        return f"entry {keys.index(None) + 1}: 'version' must be MAJOR.MINOR.PATCH"
+    for at, entry in enumerate(changes, 1):
+        wrong = line_problem(entry.get("text"), CHANGE_LIMIT)
+        if wrong:
+            return f"entry {at}: 'text' {wrong}"
+    if changes[0]["version"] != version:
+        return f"must begin with the theme's version, {version!r}"
+    if keys != sorted(set(keys), reverse=True):
+        return "must go from the newest version to the oldest, none twice"
+    return None
+
+
+def page_problems(page, said):
+    """The theme's page against `about` and `changes` of its theme.json, where these texts are written, as far as
+    `said` has them. Where a line is wrapped and the number of spaces do not count."""
+    def pieces(text):  # the paragraphs and the items of a list
+        return [" ".join(x.split()) for x in re.split(r"^ {0,3}- |\n\s*\n", text, flags=re.M) if x.strip()]
+
+    before, *parts = re.split(r"^ {0,3}(##?)(?![^ \t\n])(.*)$", page, flags=re.M)  # then the marks, the heading and what stands under it, in turn
+    parts = [(marks, re.sub(r"(^|[ \t]+)#+$", "", name.strip()), text) for marks, name, text in zip(*[iter(parts)] * 3)]
+    titled = parts and parts[0][0] == "#" and parts[0][1] and not before.strip()
+    opening = re.split(r"\n\s*\n", parts[0][2].strip())[0] if titled else ""
+    under = [text for marks, name, text in parts if (marks, name) == ("##", "Changes")]
+    wanted = [("the first paragraph under the title", "about", opening, said.get("about")),
+              ("what stands under the one heading '## Changes'", "changes", under[0] if len(under) == 1 else "",
+               "\n".join(f"- **{x['version']}** {x['text']}" for x in said.get("changes", ())) or None)]
+    return [f"README.md: {where} is not {field!r} of theme.json. It has to be:\n{text}"
+            for where, field, there, text in wanted if text and pieces(there) != pieces(text)]
+
+
 def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=None, internals=True,
                 maintained=()):
     cfg = SUITES[suite]
@@ -700,19 +755,23 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
     if tid in RESERVED:
         bad("the id is a name Windows reserves")
     name = get("name", str)
-    if name is not None and not (0 < len(name) <= 24):
-        bad("'name' must be 1 to 24 characters")
-    desc = get("description", str)
-    if desc is not None and not (0 < len(desc) <= 120):
-        bad("'description' must be 1 to 120 characters")
+    for field, value, limit in (("name", name, 24), ("description", get("description", str), 120)):
+        wrong = value is not None and line_problem(value, limit)
+        if wrong:
+            bad(f"{field!r} {wrong}")
     if name is not None and re.search(r'["\\]', name):
         bad("'name' holds a quote or a backslash")
-    for field, value in (("name", name), ("description", desc)):
-        if value is not None and re.search(r"[\x00-\x1f\x7f]", value):
-            bad(f"'{field}' holds a control character")
     version = get("version", str)
     if version is not None and not VERSION_RE.match(version):
         bad("'version' must be MAJOR.MINOR.PATCH")
+    said = {}  # what the theme's page has to say too
+    for field, problem in (("about", lambda x: line_problem(x, ABOUT_LIMIT)), ("changes", lambda x: changes_problem(x, version))):
+        if field in m:
+            wrong = problem(m[field])
+            if wrong:
+                bad(f"{field!r} {wrong}")
+            else:
+                said[field] = m[field]
     maint = get("maintainers", list)
     if maint is not None and (not maint or not all(isinstance(h, str) and HANDLE_RE.match(h) for h in maint)):
         bad("'maintainers' must list at least one GitHub handle, without '@'")
@@ -875,6 +934,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         for phase in ALWAYS:
             if not re.search(r"!\[.*?\]\(\s*(?:\./)?screenshots/" + phase + r"\.png\s*[)\s]", shown):
                 bad(f"README.md does not show screenshots/{phase}.png")
+        for wrong in page_problems(shown, said):
+            bad(wrong)
     phase_sizes = {png_size(os.path.join(shots, phase + ".png")) for phase in ALWAYS
                    if os.path.isfile(os.path.join(shots, phase + ".png"))}
     if len(phase_sizes - {None}) > 1:
@@ -914,11 +975,9 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                 except ValueError:
                     old_v = None
 
-                def key(v):
-                    return tuple(int(x) for x in v.split(".")) if isinstance(v, str) and VERSION_RE.match(v) else None
-                if key(old_v) is None:
+                if version_key(old_v) is None:
                     bad(f"version rule could not run: no readable version in {base_ref}:{rel_m}")
-                elif key(version) is not None and key(version) <= key(old_v):
+                elif version_key(version) is not None and version_key(version) <= version_key(old_v):
                     bad(f"radio/ or i18n/ changed but 'version' did not go up (was {old_v})")
             # A theme that is new against the base has no earlier version to compare with.
     return tid
@@ -1001,10 +1060,10 @@ INIT_LUA = ('local init = {\n  name = "Sample",\n  contract = 1,\n  preflight = 
             '  pages = { { id = "look", title = "@i18n(widgets.dashboard.sample)@" } },\n}\nreturn init\n')
 
 
-def write_page(path, phases=ALWAYS, tested=TESTED_LINE):
+def write_page(path, phases=ALWAYS, tested=TESTED_LINE, opening="", end=""):
     """The least a theme's README.md has to hold."""
     with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write(f"# Sample\n\n{tested}\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases))
+        f.write(f"# Sample\n\n{opening}{tested}\n\n" + "".join(f"![{p}](screenshots/{p}.png)\n" for p in phases) + end)
 
 
 def write_texts(t, lang, table):
@@ -1092,6 +1151,21 @@ def self_test():
     def rename_dir(t, a, b):
         os.rename(os.path.join(t, *a.split("/")), os.path.join(t, *b.split("/")))
 
+    def tell(t, about="What to expect.", changes=(("1.0.0", "Two."), ("0.9.0", "One.")), opening="What to\nexpect.\n\n",
+             end="\n## Changes\n\n- **1.0.0** Two.\n- **0.9.0**\n  One.\n\n## Origin\n\nMine.\n", **more):
+        """`about` and `changes` in the manifest and on the page, right unless told otherwise."""
+        if isinstance(changes, tuple):  # in place of a pair the entry itself
+            changes = [x if isinstance(x, dict) else dict(zip(("version", "text"), x)) for x in changes]
+        edit_manifest(t, about=about, changes=changes, **more)
+        write_page(os.path.join(t, "README.md"), opening=opening, end=end)
+
+    def page_with(t, old, new):
+        p = os.path.join(t, "README.md")
+        with open(p, encoding="utf-8") as f:
+            s = f.read()
+        with open(p, "w", encoding="utf-8", newline="\n") as f:
+            f.write(s.replace(old, new, 1))
+
     en = {"colour": "Colour", "left": "%d left, 100 %% of %.1f"}
 
     # label -> (mutation, a fragment the red message must contain)
@@ -1158,6 +1232,41 @@ def self_test():
         "page without a screenshot": (lambda t: write_page(os.path.join(t, "README.md"), ("preflight", "postflight")),
                                       "does not show screenshots/inflight.png"),
         "page without the line on testing": (lambda t: write_page(os.path.join(t, "README.md"), tested=""), "does not have the line"),
+        "about too long": (lambda t: tell(t, about="x" * 601), "'about' must be a text of 1 to 600 characters"),
+        "about empty": (lambda t: tell(t, about=" "), "'about' must be a text"),
+        "about no text": (lambda t: tell(t, about=["x"]), "'about' must be a text"),
+        "about of two lines": (lambda t: tell(t, about="What to\nexpect."), "'about' holds a control character"),
+        "about with half a character": (lambda t: tell(t, about="a \ud800"), "'about' holds a control character"),
+        "about not on the page": (lambda t: tell(t, opening="Something else.\n\n"), "has to be:\nWhat to expect."),
+        "about on two lines by another sign": (lambda t: tell(t, about="a\u2028b"), "'about' holds a control character"),
+        "page without a title": (lambda t: [tell(t), page_with(t, "# Sample\n", "")], "the first paragraph under the title is not 'about'"),
+        "about behind another sign of a new line": (lambda t: tell(t, about="a\u2029b"), "'about' holds a control character"),
+        "about with a control character of the second set": (lambda t: tell(t, about="a\u0085b"), "'about' holds a control character"),
+        "page with a text before its title": (lambda t: [tell(t), page_with(t, "# Sample", "Intro.\n\n# Sample")], "the first paragraph under the title is not 'about'"),
+        "page with a title of another level": (lambda t: [tell(t), page_with(t, "# Sample", "## Sample")], "the first paragraph under the title is not 'about'"),
+        "page with an empty title": (lambda t: [tell(t), page_with(t, "# Sample", "# ###")], "the first paragraph under the title is not 'about'"),
+        "a change in two items": (lambda t: tell(t, changes=(("1.0.0", "B - C"),), end="## Changes\n- **1.0.0** B\n- C\n"), "the one heading '## Changes' is not 'changes'"),
+        "a change in two paragraphs": (lambda t: tell(t, changes=(("1.0.0", "B"),), end="## Changes\n- **1.0.0**\n\n  B\n"), "the one heading '## Changes' is not 'changes'"),
+        "another heading for the changes": (lambda t: tell(t, end="## Changes#\n- **1.0.0** Two.\n- **0.9.0** One.\n"), "the one heading '## Changes' is not 'changes'"),
+        "about not first on the page": (lambda t: tell(t, opening="Hello.\n\nWhat to expect.\n\n"), "the first paragraph under the title is not 'about'"),
+        "changes no list": (lambda t: tell(t, changes="1.0.0"), "'changes' must be a list"),
+        "changes empty": (lambda t: tell(t, changes=()), "'changes' must be a list"),
+        "changes of strings": (lambda t: tell(t, changes=["1.0.0"]), "'changes' must be a list"),
+        "too many changes": (lambda t: tell(t, version="1.0.20", changes=tuple((f"1.0.{x}", "x") for x in range(20, -1, -1))), "'changes' must be a list"),
+        "change without a version": (lambda t: tell(t, changes=(("1.0.0", "Two."), ("0.9", "One."))), "entry 2: 'version' must be"),
+        "change with no version": (lambda t: tell(t, changes=({"text": "x"},)), "entry 1: 'version' must be"),
+        "change without a text": (lambda t: tell(t, changes=(("1.0.0", None),)), "entry 1: 'text' must be a text"),
+        "change with no text": (lambda t: tell(t, changes=({"version": "1.0.0"},)), "entry 1: 'text' must be a text"),
+        "change too long": (lambda t: tell(t, changes=(("1.0.0", "x" * 201),)), "1 to 200 characters"),
+        "version without its change": (lambda t: tell(t, version="1.0.1"), "must begin with the theme's version, '1.0.1'"),
+        "a version of very many digits": (lambda t: tell(t, version="1" * 5000 + ".0.0"), "'version' must be MAJOR.MINOR.PATCH"),
+        "a version that cannot be printed": (lambda t: tell(t, version="\ud800"), "theme's version, '\\ud800'"),
+        "a version with a line break": (lambda t: edit_manifest(t, version="1.0.0\n"), "'version' must be MAJOR.MINOR.PATCH"),
+        "changes not from the newest down": (lambda t: tell(t, changes=(("1.0.0", "a"), ("0.9.0", "b"), ("0.10.0", "c"))), "from the newest version"),
+        "a change twice": (lambda t: tell(t, changes=(("1.0.0", "a"), ("1.0.0", "b"))), "from the newest version"),
+        "changes not on the page": (lambda t: tell(t, end=""), "has to be:\n- **1.0.0** Two.\n- **0.9.0** One."),
+        "a change only on the page": (lambda t: tell(t, changes=(("1.0.0", "Two."),)), "the one heading '## Changes' is not 'changes'"),
+        "changes under two headings": (lambda t: tell(t, end="## Changes\n- **1.0.0** Two.\n- **0.9.0** One.\n## Changes\n"), "the one heading '## Changes' is not 'changes'"),
         "phase screenshots of two sizes": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 480, 320), "of one screen size"),
         "screenshot too big": (lambda t: write_png(os.path.join(t, "screenshots", "inflight.png"), 800, 480, SHOT_LIMIT), "over the"),
         "screenshot corrupt header": (lambda t: open(os.path.join(t, "screenshots", "inflight.png"), "r+b").write(b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR\0\0\x03\x20\0\0\x01\xe0\x08\x06\0\0\0\0\0\0\0"), "not a valid PNG"),
@@ -1312,6 +1421,19 @@ def self_test():
         if green:
             print("FAIL the green fixture is red with the compiler: " + "; ".join(green))
             failures += 1
+        many = [f"1.0.{x}" for x in range(CHANGES - 1, -1, -1)]
+        odd = "<b>\u00a320 & \"50 %s\" {name}</b> \U0001f681" + "x" * 171
+        assert len(odd) == CHANGE_LIMIT
+        for label, told in (("both", {}), ("about alone", dict(changes=None)), ("changes alone", dict(about=None, opening="Else.\n\n")),
+                            ("the longest", dict(about="y" * 600, opening="y" * 600 + "\n\n", end="## Changes\n- **1.0.0** " + odd,
+                                                 changes=(("1.0.0", odd),))),
+                            ("the most, and a part behind them", dict(changes=tuple((v, "x") for v in many), version="1.0.19",
+                                                                      end="## Changes ##\n" + "".join(f"  - **{v}** x\n" for v in many) + "##\n\nMore.\n"))):
+            tell(base, **told)
+            found = run([base], "edgetx", None, tmp, no_luac=True, quiet=True)
+            if found:
+                print(f"FAIL about and changes, {label}: red ({found})")
+                failures += 1
         for label, (source, expect) in lua_mutations.items():
             root = os.path.join(tmp, "lua_" + re.sub(r"\W+", "_", label))
             t = make_fixture(root)
@@ -1551,7 +1673,7 @@ def self_test():
         if not any("not one this suite supports" in p for p in run([t], "ethos", None, root, no_luac=True, quiet=True)):
             print("FAIL 480x272 on ethos stayed green")
             failures += 1
-    print(f"self-test: {len(mutations) + len(lua_mutations) + 3 + key_cases} cases, {failures} failure(s)")
+    print(f"self-test: {len(mutations) + len(lua_mutations) + 8 + key_cases} cases, {failures} failure(s)")
     return failures == 0
 
 
