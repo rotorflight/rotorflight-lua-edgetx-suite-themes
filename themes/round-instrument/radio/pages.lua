@@ -47,9 +47,10 @@ local function only(row, holds)
 end
 
 -- The suite's fields stand at 0 until they are read, and stay there where no sensor sends them. For these a 0 is a reading
--- only while the sensor beside the field answers, whose name the page asks for (`sources`).
+-- only while the sensor beside the field answers, whose name the page asks for (`sources`). The throttle's is Thr:
+-- the suite's word throttle_percent answers that same field.
 local SENSORS = {
-  rpm = { "rpm", "Hspd" }, current = { "current", "Curr" }, throttle = { "throttlePercent", "Thr%" },
+  rpm = { "rpm", "Hspd" }, current = { "current", "Curr" }, throttle = { "throttlePercent", "Thr" },
   esc_temp = { "escTemp", "temp_esc" }, mcu_temp = { "mcuTemp", "temp_mcu" }, governor = { "governor", "Gov" },
 }
 -- And for these a 0 never is one: a voltage, and what was used, as under the ring.
@@ -367,7 +368,7 @@ end
 return function(name)
   local M = {}
   -- The page itself asks for what it reads; these tell a 0 from what nobody has read.
-  local asks = name == "status" and { "Gov", "Thr%" } or name == "telemetry" and { "Hspd", "Curr", "Thr%", "temp_esc", "temp_mcu" }
+  local asks = name == "status" and { "Gov", "Thr" } or name == "telemetry" and { "Hspd", "Curr", "Thr", "temp_esc", "temp_mcu" }
   if asks then
     function M.sources() return asks end
   end
