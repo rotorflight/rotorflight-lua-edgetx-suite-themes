@@ -153,7 +153,9 @@ SHOT_NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]*\.png$")
 TESTED_LINE = "Not continuously tested by the Rotorflight team."
 MAINTAINED_LINE = "Maintained by Rotorflight."
 MAINTAINED = "maintained.json"
-RADIO_LIMIT = 300 * 1024
+# The updater takes 1024 KB, counted with the texts of the language put in (MAX_BYTES in its standalone/themes.py), so
+# this leaves room for them. CI.md and CONTRIBUTING.md name the figure.
+RADIO_LIMIT = 1000 * 1024
 RADIO_FILES = 400
 UPDATER_NAME_RE = re.compile(r"^(?:installed\.json|\.ds_store|\._.*|.*\.crswap)$", re.IGNORECASE)
 RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
