@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "id": "round-instrument",
+  "name": "Round Instrument",
+  "description": "A calm round battery gauge with the headspeed and the flight time beside it, dark or light.",
+  "version": "0.1.0",
+  "maintainers": ["flugifix"],
+  "contract": 1,
+  "suite": { "tested": ["snapshot/0.4.0"] },
+  "resolutions": ["800x480", "480x320", "480x272"],
+  "languages": ["en", "de"],
+  "licence": "GPL-3.0-only",
+  "status": "active"
+}
