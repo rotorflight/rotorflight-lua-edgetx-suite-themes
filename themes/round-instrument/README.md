@@ -1,7 +1,10 @@
 # Round Instrument
 
-A calm dashboard around one round battery gauge, in flight with the headspeed on its left and the flight time
-on its right. Dark for the evening, light for full sun.
+A calm dashboard around one round battery gauge. In flight the headspeed stands on its left and the flight
+time on its right, with readings of your choice below. The top right names the most urgent problem. Before and
+in flight it says ALL OK, but only when battery, voltage and link have been read and are good. After the
+flight the lowest and the highest readings stand beside the gauge. In full screen a press on the gauge, the
+link or the readings opens a page with more. Dark for the evening, light for full sun.
 
 Not continuously tested by the Rotorflight team.
 
