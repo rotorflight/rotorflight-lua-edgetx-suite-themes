@@ -1,0 +1,3 @@
+-- The ground and the flight, see init.lua.
+local suite = ...
+return suite.load("screen.lua").phase()
