@@ -1,7 +1,10 @@
 # Cockpit
 
-A dark cockpit with digits like a segment display: the battery as a ring of blocks, throttle and current
-on needle instruments, three voltages below the headspeed, and the picture of your model. Light for full sun.
+A cockpit with digits like a segment display: the battery is a ring of blocks, throttle and current have
+needle instruments, and beside them stands the picture of your model. A message points out a low battery, a
+weak or lost link, a hot ESC and more. After the flight you see the lowest and the highest current, cell and
+BEC voltage and ESC temperature, and the headspeed of up to three PID profiles. In full screen a press on the
+ring, the link or the readings opens a page with more. Dark, or light for full sun.
 
 Maintained by Rotorflight.
 
