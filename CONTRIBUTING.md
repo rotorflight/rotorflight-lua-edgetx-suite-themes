@@ -1,7 +1,8 @@
 # Contributing a theme
 
-Thank you for sharing a theme. Where this page says what the updater does with a theme, it
-describes the planned theme step; until that is released, themes are installed by hand (README).
+Thank you for sharing a theme. Pilots install it with the [Rotorflight
+updater](https://github.com/rotorflight/radio-updater), whose part for themes is a preview, or by hand
+([README](README.md#installing-a-theme)).
 
 The rules below are kept short on purpose. Each one exists
 because a pilot installs your theme on a radio with little memory and a hard limit on how much
@@ -191,8 +192,8 @@ in the updater.
 - Taken with the radio's own screenshot function or the radio system's simulator, with the suite
   connected to a flight controller or showing realistic values. Say in the pull request which
   one you used.
-- The radio and the suite set to English, with the theme installed by the updater (or its
-  markers replaced from the English table), so no marker shows in a screenshot.
+- The radio and the suite set to English, with the theme's markers replaced by the English texts
+  (`tools/fill_texts.py`, see *Text a pilot reads*), so no marker shows in a screenshot.
 - At most 300 KB each.
 
 When a change under `radio/` changes what a screen looks like, update its screenshot in the
@@ -201,7 +202,7 @@ same pull request.
 ## Tested suite release
 
 `suite.tested` lists the published suite releases this exact version of the theme was run on,
-by their full release tag (`snapshot/0.3.0`, `release/2.3.0-RC2`). Add a release only after you
+by their full release tag (`snapshot/0.4.0`). Add a release only after you
 have run the theme on it, on a radio or in the simulator. When a new suite release comes out, a
 pull request that only adds the new tag is welcome; CI then runs the suite's checks at that
 release.
@@ -240,8 +241,8 @@ A maintainer can hand a theme over with a pull request that changes `maintainers
 
 ## After a suite release
 
-A theme whose `suite.tested` does not list the release is meant to be shown in the updater as not
-tested with it; nothing is blocked. A run that checks every theme here against a new suite release and
+The updater shows a theme whose `suite.tested` does not list the release on the card as not tested
+with it; nothing is blocked. A run that checks every theme here against a new suite release and
 opens one issue for the themes that fail is planned, and comes once there are themes to check.
 
 ## When a theme is retired

@@ -9,7 +9,7 @@
 
 ## Tested
 
-- Suite release(s): <!-- the tags you add to suite.tested, e.g. snapshot/0.3.0 -->
+- Suite release(s): <!-- the tags you add to suite.tested, e.g. snapshot/0.4.0 -->
 - On: <!-- radio model, or the radio system's simulator -->
 - Screen sizes: <!-- every size in resolutions -->
 - Phases run: <!-- preflight / inflight / postflight: each one that ran, and on what. Name any phase
