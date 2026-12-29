@@ -136,4 +136,5 @@ at 0647cbfc, GPL-3.0). Everything else is drawn by the theme.
 
 ## Changes
 
+- **0.1.1** The throttle dial shows on the ground, also at 0 %.
 - **0.1.0** First version.
