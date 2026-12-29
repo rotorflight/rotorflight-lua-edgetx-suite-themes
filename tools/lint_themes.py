@@ -142,7 +142,7 @@ OWN_TEXT_LIMIT = 200
 FORMAT_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d*)?[aAcdeEfgGioqsuxX])")
 # What version 1 of the contract puts on `suite`. The drawing context has more names than a list here
 # should repeat, so of those only the one that is planned and not there yet is refused.
-SUITE_FIELDS = {"contract", "path", "dir", "load"}
+SUITE_FIELDS = {"contract", "path", "dir", "load", "logo"}
 SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
 # `suite` keeps its name and is not handed on, so that every use of it can be seen.
 SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
@@ -1089,6 +1089,7 @@ def make_fixture(root, tid="sample"):
                     "local function named(k, v) for i = 1, 2 do v = math[k or \"floor\"](v) end return math[k or \"floor\"](v) end\n"
                     "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
                     "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
+                    "local logo = suite.logo(\"dark\")\n"
                     "local info = { suite = \"Rotorflight\", { 1, suite = 2 }; suite = 3 }\ninfo.suite = info[\"suite\"]\n"
                     "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
