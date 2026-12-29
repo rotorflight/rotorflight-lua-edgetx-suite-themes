@@ -260,7 +260,7 @@ function PAGES.status(f, page)
   label(nodes, x, y, w, by.arm.value, look.text, size.value, LEFT)
   local _, high = lcd.sizeText("0", size.value)
   local _, low = lcd.sizeText("0", f.small)
-  local reasons, seen, said = by.arming, nil, nil
+  local reasons, seen, head, said = by.arming, nil, "", ""
   -- Nothing stands there, and no heading, while nobody knows whether arming is blocked.
   local function why()
     local now = reasons.value()
@@ -275,11 +275,8 @@ function PAGES.status(f, page)
   local function throttled() return by.throttle.number() == nil or known(f.state, "throttle") end
   column(f, { only(by.governor, governed), only(by.throttle, throttled), by.esc }, x, y + high + 6, w)
   local under = y + high + 3 * p.step + 14
+  -- The heading looks for both.
   label(nodes, x, under, w, function()
-    if why() == "" then return "" end
-    return reasons.list() and "@i18n(widgets.dashboard.urban_arming_disabled)@" or reasons.label
-  end, look.muted, f.small, LEFT)
-  label(nodes, x, under + low, w, function()
     local now = why()
     if now ~= seen then
       seen = now
@@ -287,26 +284,46 @@ function PAGES.status(f, page)
       local lines = {}
       for i = 1, math.min(list and #list or 0, p.reasons) do lines[i] = list[i] end
       if list and #list > p.reasons then lines[p.reasons] = "+ " .. (#list - p.reasons + 1) end
+      head = now == "" and "" or list and "@i18n(widgets.dashboard.urban_arming_disabled)@" or reasons.label
       said = #lines > 0 and now ~= "" and table.concat(lines, "\n") or now
     end
-    return said
-  end, colorOf(reasons, look, look.text), f.small, LEFT)
+    return head
+  end, look.muted, f.small, LEFT)
+  label(nodes, x, under + low, w, function() return said end, colorOf(reasons, look, look.text), f.small, LEFT)
 
   -- What happened last, the newest first, as many as find room.
   local ex = f.ox + size.w - size.margin - p.eventW
   local clock = width("88:88:88", f.small) + 10
   label(nodes, ex, y, p.eventW, "@i18n(theme.events)@", look.muted, f.small, LEFT)
   local first, step = y + low + 4, low + p.eventGap
-  for i = 1, floor((f.oy + size.h - 2 - first) / step) do
+  local rows = floor((f.oy + size.h - 2 - first) / step)
+  local times, texts, inks = {}, {}, {}
+  local function take(i)
+    local time, words, level = page.events(i)
+    times[i], texts[i] = time or "", words and cut(words, p.eventW - clock, f.small) or ""
+    inks[i] = level == "error" and look.critical or level == "warning" and look.warning or look.text
+  end
+  for i = 1, rows do take(i) end
+  -- The first line looks for all of them: as a rule one event has come in front, and the rest moves down as it stands.
+  local newest, what = page.events(1)
+  local function follow()
+    local time, words = page.events(1)
+    if time ~= newest or words ~= what then
+      local second, before = page.events(2)
+      if second == newest and before == what then
+        for i = rows, 2, -1 do times[i], texts[i], inks[i] = times[i - 1], texts[i - 1], inks[i - 1] end
+        take(1)
+      else
+        for i = 1, rows do take(i) end
+      end
+      newest, what = time, words
+    end
+    return times[1]
+  end
+  for i = 1, rows do
     local top = first + (i - 1) * step
-    label(nodes, ex, top, clock, function() return (page.events(i)) or "" end, look.muted, f.small, LEFT)
-    label(nodes, ex + clock, top, p.eventW - clock, fitted(function()
-      local _, words = page.events(i)
-      return words or ""
-    end, p.eventW - clock, f.small), function()
-      local _, _, level = page.events(i)
-      return level == "error" and look.critical or level == "warning" and look.warning or look.text
-    end, f.small, LEFT)
+    label(nodes, ex, top, clock, i == 1 and follow or function() return times[i] end, look.muted, f.small, LEFT)
+    label(nodes, ex + clock, top, p.eventW - clock, function() return texts[i] end, function() return inks[i] end, f.small, LEFT)
   end
 end
 
