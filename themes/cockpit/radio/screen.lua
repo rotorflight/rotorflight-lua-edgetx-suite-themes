@@ -34,24 +34,6 @@ local function width(text, font)
   return (lcd.sizeText(text, font))
 end
 
--- The gaps that make a ring one of blocks: one line in the colour of the ground, which runs along the
--- outside and cuts in at every gap. It is the same in every build, so it is worked out once (`prepare`).
-local function cutsOf(size, x, y, r, start, step, n, inner)
-  local far, near = r + size.stroke // 2 + 3, r - size.stroke // 2 - (inner or 3)
-  local pts = {}
-  for i = 1, n - 1 do
-    local a = rad(start + step * i)
-    local c, s = cos(a), sin(a)
-    local out = { floor(x + c * far + 0.5), floor(y + s * far + 0.5) }
-    pts[#pts + 1], pts[#pts + 2], pts[#pts + 3] = out, { floor(x + c * near + 0.5), floor(y + s * near + 0.5) }, out
-    if i < n - 1 then
-      a = rad(start + step * (i + 0.5))
-      pts[#pts + 1] = { floor(x + cos(a) * (far + 1) + 0.5), floor(y + sin(a) * (far + 1) + 0.5) }
-    end
-  end
-  return pts
-end
-
 -- Where what stands in a button begins, across and down from the button's corner: behind EdgeTX's border and padding.
 local function inset()
   if LCD_W >= 800 then return 10, 5 end
@@ -66,19 +48,13 @@ local function cutDigits(h)
   Digits.cut(h, 4, 2)
 end
 
--- What a build would otherwise work out anew each time. It runs in a pass ahead of the first build, so that the build has
--- less to carry: with the first key after the start, later with the list of the readings the suite asks for.
+-- The gaps of the numbers for one layout, in a pass ahead of the first build, so that the build has less to carry: with the
+-- first key after the start, later with the list of the readings the suite asks for. Those of the dials stand in the size file.
 local function prepare(size)
-  if size.cuts then return end
-  local ring, left, amp = size.ring, size.left, size.amp
-  size.cuts = {
-    ring = cutsOf(size, ring.x, ring.y, ring.r, 135, 15, 18, ring.inner),
-    left = cutsOf(size, left.x, left.y, left.r, 180, 18, 5),
-    amp = cutsOf(size, amp.x, amp.y, amp.r, 135, 27, 10),
-  }
+  if size.ready then return end
   cutDigits(size.big)
   cutDigits(size.little)
-  Flight.cut(size.flight)
+  size.ready = true
 end
 
 --- One build: where its nodes go and what they are drawn with. Everything stands in one box as large as
@@ -233,14 +209,18 @@ local function lookOf(name)
   return name == "light" and suite.load("look_light.lua") or suite.load("look_dark.lua")
 end
 
---- Draws the still parts a screen of this phase needs ahead of its first build, see `prepare`.
-local function drawAhead(size, state, lines)
+--- Draws the still parts a screen of this phase needs ahead of its first build, see `prepare`. With the `first` key the two
+--- dials are left to the build: the suite takes the readings in the same pass where the theme is chosen while a helicopter is
+--- connected.
+local function drawAhead(size, state, lines, first)
   local name, scale = Values.shape(state)
   local look, none = lookOf(name), {}
   still(none, size, look, lines)
   if lines ~= "flight" or size.flight.one then
-    still(none, size, look, "left")
-    still(none, size, look, "amp", scale)
+    if not first then
+      still(none, size, look, "left")
+      still(none, size, look, "amp", scale)
+    end
     still(none, size, look, "marks", PLACES_OF[lines == "flight" and 2 or 1])
   end
 end
@@ -733,7 +713,7 @@ function Screen.phase(name)
   local M = {}
   -- The zone is not known here, the screen is: a zone too small for a layout needs none of it.
   local whole = sizeFor({})
-  if whole and not whole.cuts then cutDigits(whole.little) end
+  if whole and not whole.ready then cutDigits(whole.little) end
   local after = name == "postflight"
   local kept = after and keptAfter or keptBefore
 
@@ -746,9 +726,10 @@ function Screen.phase(name)
   end
 
   local done
-  local function ahead(size, state)
+  local function ahead(size, state, first)
     prepare(size)
-    drawAhead(size, state, after and size.flight.one and "flight" or "lines")
+    if after then Flight.cut(size.flight) end
+    drawAhead(size, state, after and size.flight.one and "flight" or "lines", first)
     done = size
   end
 
@@ -791,7 +772,7 @@ function Screen.phase(name)
     local name = (zone.w or 0) .. "x" .. (zone.h or 0) .. FIRST
     if waiting then
       local size = sizeFor(zone)
-      if size and done ~= size then ahead(size, state) end
+      if size and done ~= size then ahead(size, state, true) end
       return name
     end
     local key = update(zone, state)
@@ -860,6 +841,7 @@ function Screen.flightView()
     local size = sizeFor(zone or {})
     if size then
       prepare(size)
+      Flight.cut(size.flight)
       drawAhead(size, state or {}, "flight")
     end
     return Values.sources("postflight", state or {})
