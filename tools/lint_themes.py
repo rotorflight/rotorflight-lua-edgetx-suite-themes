@@ -19,16 +19,18 @@ What it checks, per theme folder:
     at most 200 characters, none that the updater leaves out (UPDATER_NAME_RE), as it uses
     them itself or an operating system makes them on a card;
   * radio/: no string naming the suite's shipped-theme folder (`dashboard/themes/`), init.lua
-    present, `name` in init.lua equal to `name` in theme.json (EdgeTX), no compiled Lua chunk,
+    present, `name` in init.lua equal to `name` in theme.json, no compiled Lua chunk,
     every .lua accepted by the suite's luac (luac5.3 for EdgeTX, luac5.4 for Ethos; missing -> red
     unless --no-luac), total size and picture sizes within the limits;
+  * Ethos: every name a file takes from the radio's Lua is on the list ETHOS_ALLOWED or is a constant, read
+    from `luac5.4 -l -l -p`; `form` in configure.lua alone; no global is set;
   * EdgeTX, contract only: every name a file takes from the radio's Lua is on the list ALLOWED,
     read from the compiler's own listing (`luac5.3 -l -l -p`), so it does not matter how the source
     is written; a table on it is used as `lcd.RGB`, never whole, and only for the functions named; no
     global is set, and the table of globals itself (`_ENV`) is not taken. What a theme reads from what the suite
     hands it (`suite`, `ctx`, `state`) is not seen this way, but for the lines below;
-  * EdgeTX, contract only: `suite.load` names its file as a plain string, and the file is in radio/;
-  * EdgeTX, contract only: no use of the suite's own table `rfsuite` (but `rfsuite.batteryPick`),
+  * contract only: `suite.load` (Ethos: `suite.run` too) names its file as a plain string, and the file is in radio/;
+  * contract only: no use of the suite's own table `rfsuite` (but `rfsuite.batteryPick`),
     of a file loader (`loadScript`, `loadfile`, `dofile`, `require`) or of `_G`, and nothing on
     `suite` or the drawing context that the contract does not have (SUITE_FIELDS);
   * translation markers: every `@i18n(` in a .lua file is one of the two accepted forms,
@@ -43,14 +45,14 @@ What it checks, per theme folder:
     field is red outside configure.lua (whose `label` and `group` are key names by the suite's
     contract); every such text is a translation marker. Text a theme draws by other routes is the
     review's to check;
-  * EdgeTX: `contract` in theme.json a whole number from 1 and the same in init.lua; with --suite-root
-    not above the version the suite keeps at that checkout (CONTRACT_SOURCE);
+  * `contract` in theme.json a whole number from 1 and the same in init.lua; with --suite-root
+    not above the version the suite keeps at that checkout (contract_source);
   * with --suite-root: every other marker key is in the suite's English table at that checkout, looked
     up with the suite's own resolver code (load_translations, resolve_key), and every language in
     `languages` other than English has a real translation of every key (EdgeTX: the key is in
     that language's table; Ethos: the entry is there and not marked `needs_translation`);
-  * EdgeTX, with --suite-root: every field a file reads as `state.<name>` is described in the suite's
-    page on the theme contract at that checkout (CONTRACT_PAGE);
+  * with --suite-root: every field a file reads as `state.<name>` is described in the suite's
+    page on the theme contract at that checkout (contract_page);
   * README.md, the page that presents the theme: present, it shows the three phase screenshots and
     has the line TESTED_LINE, or MAINTAINED_LINE for a theme in maintained.json;
   * `about` and `changes` in theme.json, where a theme has them: plain text of one line within the
@@ -82,11 +84,17 @@ import sys
 import tempfile
 import zlib
 
+# contract_source: where a suite release says which version of the theme contract it keeps.
+# contract_page: the page that describes the contract; it writes a field of the state as `state.<name>`.
 SUITES = {
     "edgetx": {"resolutions": {"800x480", "480x320", "480x272"}, "luac": "luac5.3",
-               "english_table": "src/rfsuite/i18n/en.lua"},
+               "english_table": "src/rfsuite/i18n/en.lua",
+               "contract_source": "src/rfsuite/widgets/dashboard/theme_api.lua",
+               "contract_page": "docs/developer/dashboard-themes.md"},
     "ethos": {"resolutions": {"800x480", "640x360", "480x320"}, "luac": "luac5.4",
-              "english_table": "src/rfsuite/i18n/en.json"},
+              "english_table": "src/rfsuite/i18n/en.json",
+              "contract_source": "src/rfsuite/widgets/dashboard/theme_contract.lua",
+              "contract_page": "docs/dashboard-theme-contract.md"},
 }
 ALWAYS = ("preflight", "inflight", "postflight")
 ALLOWED_TOP = {"theme.json", "README.md", "radio", "screenshots", "i18n"}
@@ -124,9 +132,25 @@ ALLOWED = {name: None for name in (
     "LEFT RIGHT CENTER TOP BOTTOM VCENTER").split()}
 ALLOWED.update({"math": True, "string": True, "table": True,
                 "lcd": {"RGB", "sizeText"}, "rfsuite": {"batteryPick"}})
+# The same for the Ethos suite, whose themes draw with `lcd` themselves; its names were read from Ethos 26.2.1. Constants (`FONT_L`, `CENTERED`,
+# `CATEGORY_TELEMETRY_SENSOR`) are free. `form` is for the settings page alone.
+# `lcd.loadBitmap` is left out: `suite.image` loads pictures and gives them back.
+ETHOS_LCD = set((
+    "GREY RGB antialias color darkMode drawAnnulusSector drawBitmap drawCircle drawFilledCircle "
+    "drawFilledRectangle drawFilledTriangle drawLine drawMask drawNumber drawPoint drawRectangle drawText "
+    "drawTriangle focusStyle font getContrastingColor getFont getTextSize getWindowSize hasFocus "
+    "invalidate isSwiping isVisible loadMask pen renderQrCode resetFocusTimeout setClipping "
+    "themeColor").split())
+ETHOS_ALLOWED = {name: None for name in (
+    "assert error ipairs next pairs pcall print select tonumber tostring type collectgarbage").split()}
+ETHOS_ALLOWED.update({"math": True, "string": True, "table": True, "utf8": True, "lcd": ETHOS_LCD, "form": True,
+                      "os": {"clock", "date", "time"}, "model": {"name", "bitmap"},
+                      "system": {"getSource", "getSources", "getLocale", "getVersion", "playTone", "playHaptic"}})
+ETHOS_CONSTANT_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
+LISTING54_RE = re.compile(r"^\t(\d+)\t\[(\d+|-)\]\t([A-Z0-9]+)\s+([-\dk ]*?)\s*(?:\t; (.*))?$")
 LISTING_RE = re.compile(r"^\t(\d+)\t\[(\d+|-)\]\t([A-Z]+)\s+([-\d ]*?)\s*(?:\t; (.*))?$")
-LOAD_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*load\b"
-                     r"(?:\s*\(\s*(\"[^\"\\]+\"|'[^'\\]+')\s*\)|\s*(\"[^\"\\]+\"|'[^'\\]+'))?")
+LOAD_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(load|run)\b"
+                     r"(?:\s*\(\s*(\"[^\"\\]+\"|'[^'\\]+')\s*([,)])|\s*(\"[^\"\\]+\"|'[^'\\]+'))?")
 # A translation marker as a theme may write it: a key alone, or a key with `:upper()`. Both suites'
 # resolvers and both updaters read these two, and the shipped themes use no other form. Upper case
 # is applied when the marker is replaced (Python's str.upper), which handles every language; Lua's
@@ -142,12 +166,21 @@ OWN_TEXT_LIMIT = 200
 FORMAT_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d*)?[aAcdeEfgGioqsuxX])")
 # What version 1 of the contract puts on `suite`. The drawing context has more names than a list here
 # should repeat, so of those only the one that is planned and not there yet is refused.
-SUITE_FIELDS = {"contract", "path", "dir", "load", "logo"}
+SUITE_FIELDS = {
+    "edgetx": {"contract", "path", "dir", "load", "logo"},
+    "ethos": {"contract", "path", "dir", "load", "run", "image", "logo", "state", "getSensor", "getSensorStats",
+              "getLanding", "getPreference", "savePreference", "themeColors", "resolveThemeColor", "resolveFont",
+              "isFullScreen", "drawArc", "drawBoxBackground", "standardHeaderLayout", "standardHeaderBoxes"},
+}
 SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
 # `suite` keeps its name and is not handed on, so that every use of it can be seen.
 SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
+# On Ethos a file run by `suite.run` is handed more behind it: `local suite, page = ...`.
+ETHOS_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite(?:\s*,\s*\w+)*\s*=\s*\.\.\.")
 SUITE_WHOLE_RE = re.compile(r"(?<![\w:])(?<!(?<!\.)\.)suite\b(?!\s*\.\s*\w)")
 LATER_RE = re.compile(r"\bctx\s*\.\s*(saveOptions)\b")
+ETHOS_STATE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*state\s*\.\s*([A-Za-z_]\w*)")
+ETHOS_STATE_LOCAL_RE = re.compile(r"\blocal\s+state\s*=\s*suite\s*\.\s*state\b")
 # Fields whose string the suite shows to the pilot as it is.
 TEXT_FIELD_RE = re.compile(r"(?<!\w)(title|subtitle|label|text)\s*=[\s(]*$")
 # Words that are a unit and no text.
@@ -161,6 +194,8 @@ ABOUT_LIMIT, CHANGES, CHANGE_LIMIT = 600, 20, 200
 # The updater takes 1024 KB, counted with the texts of the language put in (MAX_BYTES in its standalone/themes.py), so
 # this leaves room for them. CI.md and CONTRIBUTING.md name the figure.
 RADIO_LIMIT = 1000 * 1024
+# The largest file `suite.image()` takes on Ethos.
+ETHOS_PICTURE_LIMIT = 250 * 1024
 RADIO_FILES = 400
 UPDATER_NAME_RE = re.compile(r"^(?:installed\.json|\.ds_store|\._.*|.*\.crswap)$", re.IGNORECASE)
 RADIO_NAME_RE = re.compile(r"^[\x20-\x7e]{1,200}$")
@@ -249,6 +284,65 @@ def global_problems(listing, takes_suite=False):
     return out
 
 
+def global_problems_ethos(listing, filename, takes_suite=False):
+    """What global_problems() says, from the listing of Lua 5.4. An instruction that takes a member out of
+    a table names it there: GETFIELD."""
+    code, out = [], []
+    for line in listing.splitlines():
+        m = LISTING54_RE.match(line)
+        if m:
+            code.append((m.group(2), m.group(3), m.group(4).split(), m.group(5) or ""))
+        elif line.startswith(("main ", "function ")):
+            code.append(("", "", [], ""))
+    if len(code) < 2:
+        return [("?", "the compiler's listing could not be read")]
+    code.extend([("", "", [], "")] * 6)
+
+    def in_register(at):
+        """The name an instruction loads into a register. In a function with more than 255 constants the
+        ones behind stand there instead of in the instruction that uses them."""
+        m = re.match(r'"(.*)"$', code[at][3]) if code[at][1] == "LOADK" else None
+        return m.group(1) if m else None
+    main_end = next(i for i in range(1, len(code)) if not code[i][1])
+    for i, (line, op, args, note) in enumerate(code):
+        if op == "VARARG" and i < main_end:
+            if not takes_suite:
+                out.append((line, "takes what the suite hands the file by another way than `local suite = ...`"))
+            takes_suite = False
+        m = re.match(r'_ENV "(.*?)"(?: |$)', note)
+        if op == "SETTABUP" and note.startswith("_ENV"):
+            out.append((line, f"sets the global `{m.group(1) if m else '?'}`; make it `local`"))
+            continue
+        name, at = m.group(1) if m and op == "GETTABUP" else None, i + 1
+        if op in ("GETUPVAL", "SETUPVAL") and note == "_ENV":
+            named = in_register(i + 1)
+            if named and any(c[1] == "SETTABLE" and c[2][:1] == args[:1] for c in code[i + 2:i + 5]):
+                out.append((line, f"sets the global `{named}`; make it `local`"))
+                continue
+            if op == "SETUPVAL" or not named or code[i + 2][1] != "GETTABLE":
+                out.append((line, "takes the table of globals itself (`_ENV`)"))
+                continue
+            name, at, args = named, i + 3, code[i + 2][2]
+        if name is None or ETHOS_CONSTANT_RE.match(name):
+            continue
+        if name not in ETHOS_ALLOWED:
+            out.append((line, f"uses `{name}`, which a theme may not take from the radio"))
+        elif name == "form" and filename != "configure.lua":
+            out.append((line, "uses `form` outside configure.lua"))
+        elif isinstance(ETHOS_ALLOWED[name], set):
+            _, nop, nargs, nnote = code[at]
+            member = None
+            if nop == "GETFIELD" and nargs[1:2] == args[:1]:
+                member = nnote.strip('"')
+            elif code[at + 1][1] == "GETTABLE" and code[at + 1][2][1:2] == args[:1]:
+                member = in_register(at)
+            if not member:
+                out.append((line, f"uses `{name}` whole; write `{name}.<name>` where it is needed"))
+            elif member not in ETHOS_ALLOWED[name]:
+                out.append((line, f"uses `{name}.{member}`, which a theme may not take from the radio"))
+    return out
+
+
 def taken_by_register(code, at, register, held):
     """Whether the table that instruction `at` loads into `register` is next used to take one member
     out of it, by a name in another register. What stands between may only work out that name, in
@@ -274,11 +368,11 @@ def taken_by_register(code, at, register, held):
     return False
 
 
-def suite_handed_on(bare):
+def suite_handed_on(bare, taken=SUITE_TAKEN_RE):
     """Whether `suite` stands anywhere but in its `local suite = ...`, as `suite.<name>`, or as the key
     of an entry in a table constructor (`{ suite = "x" }`), which is no use of the variable. `bare` is
     Lua source without comments and with its strings blanked."""
-    bare = SUITE_TAKEN_RE.sub("", bare)
+    bare = taken.sub("", bare)
     for m in SUITE_WHOLE_RE.finditer(bare):
         before = bare[:m.start()].rstrip()
         if re.match(r"\s*=(?!=)", bare[m.end():]) and before[-1:] in ("{", ",", ";"):
@@ -295,18 +389,20 @@ def suite_handed_on(bare):
 
 
 def load_problems(code, radio):
-    """Red lines for `suite.load`: the file is a plain string, so that the check and a reader see
+    """Red lines for `suite.load` and `suite.run`: the file is a plain string, so that the check and a reader see
     which one it is, and it is one of the theme's own."""
     out = []
     spans = string_spans(code)
     for m in LOAD_RE.finditer(code):
         if any(a < m.start() < b for a, b, _ in spans):
             continue  # the words in a text
-        name = (m.group(1) or m.group(2) or "")[1:-1]
-        if not name:
-            out.append("`suite.load` takes the name of the file as a plain string")
+        name = (m.group(2) or m.group(4) or "")[1:-1]
+        if m.group(1) == "load" and m.group(3) == ",":
+            out.append("`suite.load` takes the name of the file alone")
+        elif not name:
+            out.append(f"`suite.{m.group(1)}` takes the name of the file as a plain string")
         elif {"", ".", ".."} & set(name.split("/")) or not os.path.isfile(os.path.join(radio, *name.split("/"))):
-            out.append(f"`suite.load({name!r})`: there is no such file in radio/")
+            out.append(f"`suite.{m.group(1)}({name!r})`: there is no such file in radio/")
     return out
 
 
@@ -442,7 +538,8 @@ def plain_text_problems(text, filename):
         if not TEXT_FIELD_RE.search(text[max(0, a - 40):a]):
             continue
         value = text[a + 1:b]
-        if set(re.findall(r"[A-Za-z]+", value)) - UNITS and MARKER_START not in value:
+        # A format such as %.1f is no word.
+        if set(re.findall(r"[A-Za-z]+", re.sub(r"%[-+#0-9.]*[A-Za-z%]", " ", value))) - UNITS and MARKER_START not in value:
             field = TEXT_FIELD_RE.search(text[max(0, a - 40):a]).group(1)
             out.append(f"'{field}' is plain text ({value[:40]!r}); text a pilot reads is a translation marker")
     return out
@@ -619,33 +716,31 @@ def init_facts(text):
             return None
         return m.group(1) if m.group(1) is not None else m.group(2)
     number = entry(r"(?<![\w.])contract\s*=\s*(\d+)\s*[,;}\n]")
-    return {"name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
+    # Lua takes the last of two entries, and this would name the first.
+    if len([m for m in re.finditer(r"(?<![\w.])contract\s*=(?!=)", code) if not any(a < m.start() < b for a, b, _ in spans)]) > 1:
+        number = None
+    return {"files": [f for f in map(field, ("preflight", "inflight", "postflight", "configure")) if f], "name": field("name"), "preflight": field("preflight"), "contract": int(number.group(1)) if number else None}
 
 
-# Where a suite release says which version of the theme contract it keeps.
-CONTRACT_SOURCE = "src/rfsuite/widgets/dashboard/theme_api.lua"
-
-
-# The page that describes the contract. It writes a field of the state as `state.<name>`.
-CONTRACT_PAGE = "docs/developer/dashboard-themes.md"
 STATE_RE = re.compile(r"(?<![\w.:])state\s*\.\s*([A-Za-z_]\w*)")
 
 
-def state_problems(used, suite_root):
+def state_problems(used, suite, suite_root):
     """Red lines for fields of `state` the suite's page does not describe. `used`: {name: file}."""
+    page = SUITES[suite]["contract_page"]
     try:
-        with open(os.path.join(suite_root, *CONTRACT_PAGE.split("/")), encoding="utf-8") as f:
+        with open(os.path.join(suite_root, *page.split("/")), encoding="utf-8") as f:
             described = set(STATE_RE.findall(f.read()))
     except OSError:
-        return [f"the fields of `state` could not be checked: {CONTRACT_PAGE} is missing in --suite-root"]
+        return [f"the fields of `state` could not be checked: {page} is missing in --suite-root"]
     return [f"{used[name]} reads `state.{name}`, which the suite's page on the theme contract does not describe"
             for name in sorted(set(used) - described)]
 
 
-def suite_contract(suite_root):
+def suite_contract(suite_root, suite="edgetx"):
     """The version of the theme contract at a checkout of the suite, 0 where it has none."""
     try:
-        with open(os.path.join(suite_root, *CONTRACT_SOURCE.split("/")), encoding="utf-8") as f:
+        with open(os.path.join(suite_root, *SUITES[suite]["contract_source"].split("/")), encoding="utf-8") as f:
             m = re.search(r"^local CONTRACT = (\d+)\s*$", f.read(), re.M)
     except OSError:
         return 0
@@ -750,6 +845,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         bad("theme.json 'schema' must be 1")
     if m.get("id") != tid:
         bad(f"theme.json 'id' ({m.get('id')!r}) differs from the folder name")
+    if os.path.islink(os.path.normpath(folder)):
+        bad("the theme's folder is a symbolic link; only plain files and folders are accepted")
     if not ID_RE.match(tid):
         bad("the id must match ^[a-z0-9][a-z0-9-]{1,23}$")
     if tid in RESERVED:
@@ -814,16 +911,19 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
         else:
             with open(init_path, encoding="utf-8", errors="replace") as f:
                 facts = init_facts(f.read())
-            if suite == "edgetx" and facts.get("name") != name:
+            if facts.get("name") != name:
                 bad(f"name in init.lua ({facts.get('name')!r}) differs from theme.json ({name!r})")
-            if suite == "edgetx" and internals:
+            for file in facts["files"]:
+                if not os.path.isfile(os.path.join(radio, file)):
+                    bad(f"init.lua names {file!r}, which is not in radio/")
+            if internals:
                 contract = m.get("contract")
                 if type(contract) is not int or contract < 1:
                     bad("theme.json: 'contract' must be the version of the suite's theme contract the theme needs, a whole number from 1")
                 elif facts["contract"] != contract:
                     bad(f"contract in init.lua ({facts['contract']}) differs from theme.json ({contract})")
-                elif suite_root and suite_contract(suite_root) < contract:
-                    bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root) or 'none'}")
+                elif suite_root and suite_contract(suite_root, suite) < contract:
+                    bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root, suite) or 'none'}")
         size = count = 0
         keys_used = []
         state_used = {}
@@ -856,6 +956,8 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                         bad(f"{rel} is not a valid PNG file")
                     elif largest and (dims[0] > largest[0] or dims[1] > largest[1]):
                         bad(f"{rel} is {dims[0]}x{dims[1]}, larger than the largest declared screen")
+                    if suite == "ethos" and os.path.getsize(path) > ETHOS_PICTURE_LIMIT:
+                        bad(f"{rel} is {os.path.getsize(path)} bytes, over the {ETHOS_PICTURE_LIMIT} that `suite.image` takes")
                 if low.endswith(".lua") and first != b"\x1b":
                     with open(path, "rb") as f:
                         raw = f.read()
@@ -870,19 +972,23 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     if SHIPPED_PATH_RE.search(code):
                         bad(f"{rel} names a path into the suite's shipped-theme folder ('dashboard/themes/'); "
                             "load the theme's own files from the user theme folder")
-                    if suite == "edgetx" and internals:
+                    if internals:
                         bare = without_strings(code)
                         for pattern, what in INTERNAL_RES:
                             if pattern.search(bare):
                                 bad(f"{rel} uses {what}; take what the theme needs from the suite's theme contract "
                                     "(`suite` and the settings page's context)")
-                        for used in STATE_RE.findall(bare):
+                        if suite == "ethos" and fn != "configure.lua" and re.search(r"\bsuite\s*\.\s*savePreference\b", bare):
+                            bad(f"{rel}: `suite.savePreference` is there in configure.lua alone")
+                        # On Ethos the state is `suite.state`, or a local variable that was given it.
+                        found = STATE_RE.findall(bare) if suite == "edgetx" or ETHOS_STATE_LOCAL_RE.search(bare) else []
+                        for used in found + (ETHOS_STATE_RE.findall(bare) if suite == "ethos" else []):
                             state_used.setdefault(used, rel)
                         for msg in load_problems(code, radio):
                             bad(f"{rel}: {msg}")
-                        for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS):
+                        for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS[suite]):
                             bad(f"{rel}: the theme contract has no `suite.{used}`")
-                        if suite_handed_on(bare):
+                        if suite_handed_on(bare, SUITE_TAKEN_RE if suite == "edgetx" else ETHOS_TAKEN_RE):
                             bad(f"{rel} hands `suite` on or renames it; write `suite.<name>` where it is needed")
                         for used in sorted(set(LATER_RE.findall(bare))):
                             bad(f"{rel}: the theme contract has no `ctx.{used}`")
@@ -895,11 +1001,12 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                                        encoding="utf-8", errors="replace")
                     if r.returncode != 0:
                         bad(f"{rel} does not compile: {(r.stderr or r.stdout).strip()}")
-                    elif suite == "edgetx" and internals:
-                        for line, msg in global_problems(r.stdout, bool(SUITE_TAKEN_RE.search(without_strings(code)))):
+                    elif internals:
+                        for line, msg in (global_problems(r.stdout, bool(SUITE_TAKEN_RE.search(without_strings(code))))
+                                          if suite == "edgetx" else global_problems_ethos(r.stdout, rel[len("radio/"):], bool(ETHOS_TAKEN_RE.search(without_strings(code))))):
                             bad(f"{rel}:{line} {msg}")
         if state_used and suite_root:
-            for msg in state_problems(state_used, suite_root):
+            for msg in state_problems(state_used, suite, suite_root):
                 bad(msg)
         if count > RADIO_FILES:
             bad(f"radio/ holds {count} files, over the {RADIO_FILES} limit")
@@ -1127,7 +1234,7 @@ def make_fixture(root, tid="sample"):
     return t
 
 
-def self_test():
+def self_test(own_suite):
     """A green fixture, then one mutation per rule; each must turn red WITH its own message."""
     def edit_manifest(t, **changes):
         p = os.path.join(t, "theme.json")
@@ -1490,11 +1597,11 @@ def self_test():
                 "        node = node.get('translation') or node.get('english')",
                 "    return (node, None) if isinstance(node, str) else None",
                 ""]))
-        api = os.path.join(suite, *CONTRACT_SOURCE.split("/"))
+        api = os.path.join(suite, *SUITES["edgetx"]["contract_source"].split("/"))
         os.makedirs(os.path.dirname(api))
         with open(api, "w") as f:
             f.write("local CONTRACT = 1\n")
-        page = os.path.join(suite, *CONTRACT_PAGE.split("/"))
+        page = os.path.join(suite, *SUITES["edgetx"]["contract_page"].split("/"))
         os.makedirs(os.path.dirname(page))
         with open(page, "w") as f:
             f.write("| `state.voltage` | volts |\n")
@@ -1505,12 +1612,24 @@ def self_test():
         if facts["preflight"] != "ground.lua" or facts["name"] != "Up -- down":
             print(f"FAIL init.lua with -- in a text: {facts}")
             failures += 1
+        # A file the manifest names has to be there.
+        root = os.path.join(tmp, "named")
+        t = make_fixture(root)
+        with open(os.path.join(t, "radio", "init.lua")) as f:
+            named = f.read()
+        with open(os.path.join(t, "radio", "init.lua"), "w") as f:
+            f.write('local other = { inflight = "none.lua" }\n' + named)
+        found = run([t], "edgetx", None, root, no_luac=True, quiet=True)
+        key_cases += 1
+        if not any("init.lua names 'none.lua'" in p for p in found):
+            print(f"FAIL a file that init.lua names and that is not there stayed green ({found})")
+            failures += 1
         # And where a text looks like an entry of the manifest.
         for text in ("'preflight = \"init.lua\", contract = 7, name = \"No\"'", "[[\npreflight = \"init.lua\"\ncontract = 7,\nname = \"No\"]]",
                      '"preflight = \'init.lua\', contract = 7, name = \'No\'"', "'name = \"'", "'preflight = \"'", '1\nlocal b = 2'):
             facts = init_facts(f'# [[ a first line Lua skips\nlocal note = {text}\nreturn {{ name = "Up", contract = 1, preflight = "ground.lua" }}')
             key_cases += 1
-            if facts != {"name": "Up", "preflight": "ground.lua", "contract": 1}:
+            if facts != {"files": ["ground.lua"], "name": "Up", "preflight": "ground.lua", "contract": 1}:
                 print(f"FAIL init.lua with an entry in a text: {facts}")
                 failures += 1
         # A field of the state the suite describes is fine (keys_green below); one it does not is not,
@@ -1663,7 +1782,7 @@ def self_test():
             shutil.copytree(template, t)
             for phase in ALWAYS:
                 write_png(os.path.join(t, "screenshots", phase + ".png"), 800, 480)
-            found = run([t], "edgetx", None, root, quiet=True)
+            found = run([t], own_suite, None, root, quiet=True)
             key_cases += 1
             if found:
                 print(f"FAIL template/my-theme is red ({found})")
@@ -1674,6 +1793,47 @@ def self_test():
         if not any("not one this suite supports" in p for p in run([t], "ethos", None, root, no_luac=True, quiet=True)):
             print("FAIL 480x272 on ethos stayed green")
             failures += 1
+        ethos = {
+            "": None,
+            "x = 1": "sets the global `x`",
+            "local r = loadfile": "a file loader of its own",
+            "local r = rfsuite.session": "own table `rfsuite`",
+            "local r = io.open": "uses `io`",
+            "local r = os.remove": "uses `os.remove`",
+            "local r = os": "uses `os` whole",
+            "local r = system.registerTask": "uses `system.registerTask`",
+            "form.clear()": "outside configure.lua",
+            "local r = _ENV": "the global table",
+            'suite.run("none.lua", 1)': "no such file in radio/",
+            'suite.read("PID")': "has no `suite.read`",
+            'suite.savePreference("a", 1)': "in configure.lua alone",
+            "local r = lcd.drawTex": "uses `lcd.drawTex`",
+            'local r = lcd.loadBitmap("a.png")': "uses `lcd.loadBitmap`",
+            'local r = { title = "%.1f" }': None,
+            'local r = { title = "Volts %.1f" }': "is plain text",
+            "local r = suite.run": "as a plain string",
+            'suite.load("init.lua", 1)': "the name of the file alone",
+            "local r = ...": "by another way than",
+            "local t = { suite }": "hands `suite` on",
+        }
+        if own_suite == "ethos" and not shutil.which("luac5.4") and not shutil.which("luac54"):
+            print("FAIL luac5.4 is not on the PATH: the list of allowed names cannot be tested")
+            failures += 1
+        for n, (source, expect) in enumerate(ethos.items() if shutil.which("luac5.4") or shutil.which("luac54") else ()):
+            root = os.path.join(tmp, f"ethos_{n}")
+            t = make_fixture(root)
+            for name in os.listdir(os.path.join(t, "radio")):
+                if name not in ("init.lua", "inflight.lua", "configure.lua"):
+                    with open(os.path.join(t, "radio", name), "w", newline="\n") as f:
+                        f.write("local suite, more = ...\nlocal many = { " + ", ".join(f'"c{i}"' for i in range(300)) + " }\n"
+                                "lcd.font(FONT_L)\nlocal now, name = os.clock(), model.name()\n"
+                                'suite.run("init.lua", many)\n' + source + "\nreturn { now, name, suite.state }\n")
+            edit_manifest(t, resolutions=["800x480", "480x320", "640x360"])
+            found = run([t], "ethos", None, root, quiet=True)
+            key_cases += 1
+            if (expect is None and found) or (expect and not any(expect in p for p in found)):
+                print(f"FAIL ethos, {source or 'the green fixture'}: {found}")
+                failures += 1
     print(f"self-test: {len(mutations) + len(lua_mutations) + 8 + key_cases} cases, {failures} failure(s)")
     return failures == 0
 
@@ -1690,7 +1850,7 @@ def main():
                     help="for a theme shipped with the suite, which may use the suite's own files")
     a = ap.parse_args()
     if a.self_test:
-        return 0 if self_test() else 1
+        return 0 if self_test(a.suite or "edgetx") else 1
     if not a.suite:
         ap.error("--suite is required")
     repo_root = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))

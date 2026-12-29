@@ -64,7 +64,8 @@ out **at that tag**:
 - at the **newest** listed release, the theme as it is installed: its texts are put in with
   `tools/fill_texts.py`, for every language in `languages`, and every file has to compile. A language that fails
   there is red and does not stop the others; without an English copy that compiles, what follows is not run. The theme
-  rules and the instruction cost below run on the English copy.
+  rules and the instruction cost below run on the English copy. A theme that breaks a rule of the first
+job at a listed release is not copied and not run.
 
 A tag does not move, so the result of a pull request depends only on that pull request. A new
 suite release turns nothing red by itself: a theme is checked against a new version only when a
@@ -115,6 +116,11 @@ repository. While the repository has no theme yet, the job builds a fixture (wit
 `template/my-theme`, where the newest suite release has the theme contract, or the suite's shipped
 `rfstatus` theme where it has none, which is then let off the contract rule. It runs the suite checks on it, so a broken check shows before the merge rather than after it. The fixture
 lives only in the CI run; it is never a theme of this repository and never offered to a pilot.
+
+## One set of tools for two repositories
+
+`tools/` also checks the themes for the Ethos suite, in a repository of their own; `--suite` names the one that is meant. A
+change is made here first and copied there. `measure_theme.lua` is for EdgeTX, `measure_theme_ethos.lua` for Ethos.
 
 ## After a suite release
 
