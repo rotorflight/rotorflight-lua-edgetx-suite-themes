@@ -169,13 +169,30 @@ reviewer runs it before approving.
 
 | What | Limit |
 | --- | --- |
-| `radio/` in total | 300 KB |
+| `radio/` in total | 1000 KB |
 | Files in `radio/` | 400, Lua source and PNG pictures only, names in printable ASCII, at most 200 characters with their folder; no file or folder called `installed.json` or `.DS_Store`, beginning with `._` or ending with `.crswap`, as the updater leaves such a theme out |
 | One picture in `radio/` | PNG, no larger in either direction than the largest screen size the theme declares |
 | One screenshot | 300 KB |
 
 Every file in `radio/` goes to every radio the theme is installed on, including pictures made
 for other screen sizes. Prefer one set of pictures that scales, or few small ones.
+
+The updater counts these files with the texts of a language put in, and takes 1024 KB. A theme that is
+larger than that in any one language of the suite is left out of its list for everybody. So a theme
+close to the limit keeps its own texts short.
+
+**What costs is not the card but the radio's memory, and there the size of the file says nothing.**
+EdgeTX unpacks a picture when it is drawn. While it does so it needs at least 7 bytes for each pixel, and
+then it keeps 3; without an alpha channel it is 6 and 2. It keeps up to eight pictures, the suite's among
+them, also ones that are no longer on screen; with more than eight in turn it can have to unpack them
+from the card again and again. A picture of 800x480 with an alpha channel takes about 2.7 MB for a
+moment and then 1.15 MB, however small its PNG is. So:
+
+- few large pictures on one screen, and few different ones in a flight;
+- no picture larger than it is drawn: a scaled one costs its full size;
+- a ground in one colour is a rectangle, not a picture.
+
+These figures are read from the source of EdgeTX 2.12.6, not measured on a radio.
 
 ## Screenshots
 

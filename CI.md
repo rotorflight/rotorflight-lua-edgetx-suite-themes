@@ -31,7 +31,7 @@ It reads every theme folder and fails on:
 | Marked themes | `maintained.json` is a sorted list of ids, none twice, each with a folder under `themes/`; a pull request that changes it changes nothing else of a theme but its `README.md` |
 | Screenshots | `preflight.png`, `inflight.png` and `postflight.png` in `screenshots/`, the three of one size; every PNG there exactly the pixel size of a declared resolution, named in lower case, at most 300 KB |
 | Files | `radio/` holds `.lua` and `.png` files only, at most 400, names in printable ASCII, no file or folder called `installed.json` or `.DS_Store`, beginning with `._` or ending with `.crswap`: the updater leaves such a theme out |
-| Size | `radio/` at most 300 KB; no picture larger than the largest declared screen |
+| Size | `radio/` at most 1000 KB; no picture larger than the largest declared screen |
 | Version | when `radio/` or `i18n/` changed against the base branch, `version` went up |
 
 **What the list cannot show.** The check sees what a theme takes from the radio, not what it reads
