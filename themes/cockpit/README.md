@@ -3,7 +3,7 @@
 A dark cockpit with digits like a segment display: the battery as a ring of blocks, throttle and current
 on needle instruments, three voltages below the headspeed, and the picture of your model. Light for full sun.
 
-Not continuously tested by the Rotorflight team.
+Maintained by Rotorflight.
 
 | Before the flight | In flight | After the flight |
 | --- | --- | --- |
