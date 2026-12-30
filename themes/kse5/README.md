@@ -86,7 +86,7 @@ In *Light*, *Red*, *Pink*, *Sunset* and *Gulf* a few of his colours are made lig
 | KSE Counter Min | Not there: the flight controller decides what counts as a flight |
 | TX Battery | The battery range in the radio's own settings |
 | Rx Pack Minimum, Maximum | Not there: the voltage is shown without a percentage |
-| A tap for the battery profile | The quick menu, *Battery Profile*, while the model is disarmed and has a battery profile with a capacity. A press on the battery opens the page with the battery |
+| A tap for the battery profile | The quick menu, *Battery Profile*, while the model is connected and disarmed and has a battery profile with a capacity. A press on the battery opens the page with the battery |
 | Model image | A file in `/IMAGES` named like the craft, one with the number of cells behind it first (`My Heli-12S`), else the picture in the radio's model settings |
 
 OMPHOBBY models without Rotorflight are not supported by the suite.
@@ -100,7 +100,7 @@ OMPHOBBY models without Rotorflight are not supported by the suite.
 - **It reads the sensors by the names Rotorflight gives them:** `Hspd`, `Curr`, `Gov`, `Vbec`, `Capa`. A helicopter that sends them under other
   names shows dashes there. The capacity used is the figure of the suite, so that of *SmartFuel* where it works.
 - The suite keeps the last pack voltage and link of the helicopter before. They can stand for one that sends neither.
-- A lowest pack voltage of half the highest one or less is left out: that is a pack that came off. One that gave out above that stands there.
+- A lowest pack voltage of six tenths of the highest one or less is left out: it is taken for a pack that came off or gave out. One that gave out above that stands there.
 - When the link is lost in flight, the suite's waiting screen takes the place of the theme until it is connected again. An open quick menu stays.
 - Without a picture of the model the suite's logo stands there, all in white where its blue cannot be read on the ground.
 - A smaller widget shows the rings alone, as many as find room, and a very small one the battery as a figure over a bar.

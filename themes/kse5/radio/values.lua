@@ -181,10 +181,11 @@ end
 --- After the flight: the same places with what the flight reached, out of its record, which stands still.
 local function landed(v, state, _, options)
   local record = state.flight and state.flight.last or {}
-  -- The record takes the last volts of a pack that came off for its lowest: no pack goes down to half of what it had. The voltage
+  -- The record takes the last volts of a pack that came off or gave out for its lowest. The suite calls the main power lost at 2 V a
+  -- cell; six tenths of the highest is above that for each pack that had 3.4 V a cell, and a cell from 4.2 V is at 2.5 V there. The voltage
   -- stands for the whole pack, since the number of cells kept with the flight can be another pack's or a guess.
   local lowest, highest = positive(record.minVoltage), positive(record.maxVoltage)
-  if lowest and lowest <= (highest or 0) / 2 then lowest = nil end
+  if lowest and lowest <= (highest or 0) * 0.6 then lowest = nil end
   local foot = highest and most(format("%.1fV", highest)) or nil
   local fuel, alone = record.minFuel and floor(record.minFuel + 0.5), lowest or state.governorMode == 4 and positive(record.minBecVoltage) or nil
   if fuel or not alone then
