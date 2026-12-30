@@ -4,5 +4,5 @@ local suite = ...
 return function(state)
   local look = suite.load("looks.lua")(state)
   return { colors = { page = look.page, text = look.text, label = look.title, line = look.title, track = look.track, mark = look.title,
-    ok = look.ok, warning = look.warning, error = look.error } }
+    ok = look.okText, warning = look.warning, error = look.errorText } }
 end

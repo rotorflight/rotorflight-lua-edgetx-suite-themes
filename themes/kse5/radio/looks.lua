@@ -32,8 +32,8 @@ local LOAD = {
 
 --- The look the pilot has chosen, for this model or for all; an unknown name is the standard one.
 return function(state)
-  local options = suite.load("options.lua")
-  local name = (state.themeConfig or options).look
+  local standard = suite.load("options.lua").look
+  local name = state.themeConfig and state.themeConfig.look or standard
   if name == "suite" then name = state.scheme == "dark" and "suite_dark" or "suite_light" end
-  return (LOAD[name] or LOAD[options.look])()
+  return (LOAD[name] or LOAD[standard])()
 end

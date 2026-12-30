@@ -1,7 +1,7 @@
 {
   "amps": "AMPS",
   "bec": "BEC OUTPUT",
-  "blocked": "ARMING BLOCKED",
+  "blocked": "BLOCKED",
   "cell": "CELL VOLT",
   "current_max": "Current: ring full at",
   "flights": "%s FLIGHTS",
@@ -32,7 +32,7 @@
   "look_voltage": "Voltage",
   "max": "MAX %s",
   "min": "MIN %s",
-  "min_battery": "LOWEST BATTERY",
+  "min_battery": "MIN BATTERY",
   "min_bec": "MIN BEC",
   "min_cell": "MIN CELL",
   "profiles": "Profile %s / Rate %s",

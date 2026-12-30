@@ -11,11 +11,12 @@ return {
   title = lcd.RGB(49, 77, 99),
   accent = lcd.RGB(0, 138, 231),
   ok = lcd.RGB(16, 166, 82),
-  okText = lcd.RGB(16, 125, 66),
+  okText = lcd.RGB(16, 121, 66),
   current = lcd.RGB(57, 138, 255),
   heat = lcd.RGB(239, 105, 24),
   warning = lcd.RGB(132, 81, 0),
   onWarning = lcd.RGB(255, 255, 255),
   error = lcd.RGB(198, 36, 24),
   onError = lcd.RGB(255, 255, 255),
+  errorText = lcd.RGB(198, 36, 24),
 }

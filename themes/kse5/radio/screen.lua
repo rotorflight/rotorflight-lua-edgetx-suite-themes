@@ -157,11 +157,12 @@ local function tile(nodes, v, look, i, x, y, w, h)
   local at, pad = v.tile[i], M.bar + M.corner + 2
   panel(nodes, x, y, w, h, look.low, look.line)
   area(nodes, x + M.frame, y + M.corner, M.bar, h - 2 * M.corner, look.accent)
+  -- A low tile has smaller letters for both, one under the other as in a high one.
   local tall = h >= M.small + M.value - 4
-  label(nodes, x + pad, tall and y + 2 or y + floor((h - M.small) / 2), w - pad - 2, function() return at.title end, look.title, tall and SMLSIZE or TINSIZE, LEFT)
+  label(nodes, x + pad, y + 2, w - pad - 2, function() return at.title end, look.title, tall and SMLSIZE or TINSIZE, LEFT)
   local function color() return at.active and look.okText or look.text end
-  local foot = tall and y + h - 1 or y + floor((h + M.bold) / 2)
-  fitted(nodes, x + pad, foot, w - pad - M.corner, function() return at.text end, color, tall and { MIDSIZE, BOLD, SMLSIZE, TINSIZE } or { BOLD, SMLSIZE, TINSIZE }, RIGHT)
+  fitted(nodes, x + pad, y + h - 1, w - pad - M.corner, function() return at.text end, color,
+    tall and { MIDSIZE, BOLD, SMLSIZE, TINSIZE } or { BOLD, SMLSIZE, TINSIZE }, RIGHT)
 end
 
 local function model(nodes, v, look, x, y, w, h)

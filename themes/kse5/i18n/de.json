@@ -1,7 +1,7 @@
 {
   "amps": "AMPERE",
   "bec": "BEC",
-  "blocked": "ARMING GESPERRT",
+  "blocked": "GESPERRT",
   "cell": "ZELLE",
   "current_max": "Strom: Ring voll bei",
   "flights": "%s FLÜGE",
@@ -32,7 +32,7 @@
   "look_voltage": "Voltage",
   "max": "MAX %s",
   "min": "MIN %s",
-  "min_battery": "AKKU TIEFSTWERT",
+  "min_battery": "MIN AKKU",
   "min_bec": "MIN BEC",
   "min_cell": "MIN ZELLE",
   "profiles": "Profil %s / Rate %s",
