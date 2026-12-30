@@ -11,11 +11,12 @@ Options.RINGS = {
   { key = "temp_max", label = "@i18n(theme.temp_max)@", min = 40, max = 150, step = 5, suffix = " °C" },
 }
 
---- Where a ring is full: the stored value within its range, the standard one where none is stored.
+--- Where a ring is full: the stored value within its range and on one of its steps, the standard one where none is stored.
 function Options.ring(options, at)
   local ring = Options.RINGS[at]
   local value = tonumber(options and options[ring.key]) or Options.STANDARD[ring.key]
-  return math.max(ring.min, math.min(ring.max, value))
+  value = math.max(ring.min, math.min(ring.max, value))
+  return ring.min + math.floor((value - ring.min) / ring.step + 0.5) * ring.step
 end
 
 return Options

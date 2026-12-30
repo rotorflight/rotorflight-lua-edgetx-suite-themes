@@ -39,10 +39,10 @@ flight, and has no colour themes. This one keeps the original's one screen for t
   with dashes, that the main pack is gone while the flight controller still answers.
 - **The four bars of the link** change their colour at the levels of the link quality's announcement. On a receiver that sends a signal strength alone they do not.
 - **Before the flight** the governor's tile says *DISARMED*, or *BLOCKED* with the number of reasons that block arming and the first of them.
-- **After the flight,** once the helicopter is switched off, *DISCONNECTED* stands at the top and the figures of the flight stay. After an arming without a flight the
+- **After the flight,** once the link to the helicopter is gone, *DISCONNECTED* stands at the top and the figures of the flight stay. After an arming without a flight the
   screen from before it comes back. The capacity used is the highest count of this flight; after a second flight with the same pack the first one can be in it.
-- The voltage of a cell is that of the pack divided by the number of its cells. While that number is not certain, dashes stand there.
-- A reading whose sensor is silent shows dashes and an empty ring. A battery consumption of 0 mAh is dashes too, since it cannot be told from none.
+- The voltage of a cell is that of the pack divided by the number of its cells. While that number is only estimated or, before the flight, not certain, dashes stand there.
+- A reading whose sensor is silent shows dashes and an empty ring.
 
 ### In full screen
 
@@ -54,7 +54,7 @@ flight, and has no colour themes. This one keeps the original's one screen for t
 | the four tiles | the page with the status |
 | the link and the transmitter's battery | the page with the link |
 
-They are the suite's pages, in the colours chosen here. A short press on RTN closes a page, and leaves full screen where none is open.
+The four pages are the suite's, in the colours chosen here; the quick menu looks as it does with every theme. A short press on RTN closes a page, and leaves full screen where none is open.
 
 ## Settings
 
@@ -68,7 +68,7 @@ They are at *System* → *Settings* → *Dashboard* → *Settings* → *KSE5*, o
 | ESC temperature: ring full at | 40 to 150 °C | 100 °C | The same. |
 | Keys: PAGE >, PAGE <, MDL, SYS, TELE | Nothing, Quick menu, Main menu, Flight log, Exit fullscreen | Nothing | What a key does in full screen. It counts only for a key that stands on *Theme* at *System* → *Settings* → *Dashboard* → *Keys*. |
 
-**Another colour for each helicopter:** *System* → *Settings* → *Dashboard* → *Settings* → *Per-Model Settings*, choose the model, switch its own settings on, then this theme.
+**Another colour for each helicopter:** *System* → *Settings* → *Dashboard* → *Settings* → *Per-Model Settings*, choose the model, switch its own settings on, then this theme. *Allow per-model settings* on the page *Theme* has to be on.
 
 In *Light*, *Red*, *Pink*, *Sunset* and *Gulf* a few of his colours are made lighter or darker, as far as it takes to read them on their ground.
 
@@ -77,15 +77,15 @@ In *Light*, *Red*, *Pink*, *Sunset* and *Gulf* a few of his colours are made lig
 | Setting of the widget | In the suite |
 | --- | --- |
 | Theme | *Colour scheme*, above, also for each model |
-| Heli Type | Not needed: the theme shows what the helicopter sends. Without a battery level its voltage stands in the first ring; on a nitro (governor mode *NITRO*) that of the BEC where there is no pack voltage. |
+| Heli Type | Not needed: the theme shows what the helicopter sends. Without a battery level its voltage stands in the first ring, after the flight the lowest; on a nitro (governor mode *NITRO*) that of the BEC where there is no pack voltage. |
 | Battery Reserve % | *Setup* → *Power* → *Battery*, *Consumption reserve* |
 | Battery Voice | *Settings* → *Audio* → *Events*, *SmartFuel* and *Voltage* |
 | Motor Switch | Not needed: the suite reads from the flight controller whether the model is armed and what the governor does. |
-| Flight Counter | The flights the suite reads from the flight controller; to correct the number: *Setup* → *Controls* → *Stats* |
+| Flight Counter | The flights the flight controller counts, or those the suite has seen where it sends none; to correct the number: *Setup* → *Controls* → *Stats* |
 | KSE Counter Min | Not there: the flight controller decides what counts as a flight |
 | TX Battery | The battery range in the radio's own settings |
 | Rx Pack Minimum, Maximum | Not there: the voltage is shown without a percentage |
-| A tap for the battery profile | The quick menu, *Battery Profile*. A press on the battery opens the page with the battery |
+| A tap for the battery profile | The quick menu, *Battery Profile*, while the model is disarmed. A press on the battery opens the page with the battery |
 | Model image | A file in `/IMAGES` named like the craft, one with the number of cells behind it first (`My Heli-12S`), else the picture in the radio's model settings |
 
 OMPHOBBY models without Rotorflight are not supported by the suite.
@@ -96,6 +96,10 @@ OMPHOBBY models without Rotorflight are not supported by the suite.
 - **To choose it:** *System* → *Settings* → *Dashboard* → *Theme*.
 - **To install it:** with the Rotorflight updater, whose part for themes is a preview: [With the updater](../../README.md#with-the-updater).
   By hand the texts have to be put in first: [By hand](../../README.md#by-hand).
+- **It reads the sensors by the names Rotorflight gives them:** `Hspd`, `Curr`, `Gov`, `Vbec`, `Capa`. A helicopter that sends them under other
+  names shows dashes there.
+- The suite keeps the last pack voltage and link of the helicopter before. They can stand for one that sends neither.
+- A pack that gave out in flight above 2 V per cell stands as the lowest voltage after it.
 - When the link is lost in flight, the suite's waiting screen takes the place of the theme until it is connected again.
 - Without a picture of the model the suite's logo stands there.
 - A smaller widget shows the rings alone, as many as find room, and a very small one the battery as a figure over a bar.

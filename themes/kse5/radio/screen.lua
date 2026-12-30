@@ -11,9 +11,9 @@ local floor, max, min = math.floor, math.max, math.min
 local BIG = LCD_W >= 800
 
 -- What depends on the radio's letters, which go by the screen and not by the zone. `small` and `value` are the heights of a line.
-local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, thick = 13, air = 8, corner = 6, bar = 4, frame = 2, ringW = 130, ringH = 130,
+local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, thick = 13, air = 8, corner = 6, bar = 4, edge = 3, frame = 2, ringW = 130, ringH = 130,
   fullW = 620, fullH = 330 }
-  or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, thick = 7, air = 3, corner = 4, bar = 3, frame = 1, ringW = 84, ringH = 84,
+  or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, thick = 7, air = 3, corner = 4, bar = 3, edge = 2, frame = 1, ringW = 84, ringH = 84,
   fullW = 440, fullH = 196 }
 
 local function label(nodes, x, y, w, text, color, font, align)
@@ -141,7 +141,7 @@ local function gauge(nodes, v, look, i, x, y, w, h, own)
     return at.level == 2 and look.error or at.level == 1 and look.warning or look.panel
   end
   if i == 1 or i == 4 then area(nodes, x + M.corner, y + M.frame, w - 2 * M.corner, M.small + M.bar, strip) end
-  area(nodes, x + M.corner, y, w - 2 * M.corner, M.bar, i == 2 and look.accent or look.title)
+  area(nodes, x + M.corner, y, w - 2 * M.corner, M.edge, i == 2 and look.accent or look.title)
   label(nodes, x, y + M.bar, w, function() return at.title end, function()
     return at.level == 2 and look.onError or at.level == 1 and look.onWarning or look.title
   end, SMLSIZE, CENTER)
@@ -164,7 +164,12 @@ local function gauge(nodes, v, look, i, x, y, w, h, own)
   local unitFont, unitH = SMLSIZE, M.small
   if room < high + 1.5 * M.small then unitFont, unitH = TINSIZE, tiny end
   local ty = cy - floor((high + unitH * 0.8) / 2)
-  label(nodes, middle - radius, ty, 2 * radius, function() return at.text end, look.text, font, CENTER)
+  if i == 2 then
+    -- A small helicopter can turn at five digits.
+    fitted(nodes, middle - floor(room / 2), ty + high, room, function() return at.text end, look.text, { font, BOLD, SMLSIZE }, CENTER)
+  else
+    label(nodes, middle - radius, ty, 2 * radius, function() return at.text end, look.text, font, CENTER)
+  end
   label(nodes, middle - radius, ty + high - floor(unitH * 0.2), 2 * radius, function() return at.unit end, look.title, unitFont, CENTER)
   label(nodes, x + 2, y + h - M.small - 2, w - 4, function() return at.foot end, look.title, SMLSIZE, CENTER)
 end
