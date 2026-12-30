@@ -20,8 +20,9 @@ local PATH = {
 }
 
 -- By height: the width between the strokes, the stroke, the step to the next digit, the line of the cut.
+-- 34 is the small digit of the large screen and the large one of 480x272: the heavier form is the large screen's alone.
 local SIZES = {
-  [60] = { 29, 7, 46, 2 }, [34] = { 16, 4, 26, 2 },
+  [60] = { 27, 9, 46, 2 }, [34] = LCD_W >= 800 and { 15, 5, 26, 1 } or { 16, 4, 26, 2 },
   [40] = { 19, 5, 31, 2 }, [24] = { 11, 3, 18, 1 }, [22] = { 10, 3, 17, 1 },
 }
 local MARGIN = 3

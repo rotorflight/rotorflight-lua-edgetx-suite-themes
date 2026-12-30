@@ -103,6 +103,13 @@ local function painter(all, size, look, v)
     nodes[#nodes + 1] = { type = "line", pts = size.cuts[name], color = look.ground, thickness = size.gap }
   end
 
+  --- What of a dial never moves, as a picture. It hides what lies under it, so it comes ahead of the digits and the texts.
+  function P.dial(name)
+    local at = size.dials[name]
+    nodes[#nodes + 1] = { type = "image", x = at[1] - ox, y = at[2] - oy, w = at[3], h = at[4],
+      file = suite.dir .. name .. "-" .. size.w .. "x" .. size.h .. "-" .. look.name .. ".png" }
+  end
+
   --- A needle for a number: it turns when the number changes, and is dim while there is none.
   function P.needle(key, x, y, r, start, sweep, top)
     local hub, tip = { 0, 0 }, { 0, 0 }
@@ -156,21 +163,17 @@ local function frame(P, size, look, lines)
   end
 end
 
--- What never moves: the angled lines and the scales of the two instruments. Their nodes are made once for each look
+-- What never moves and is no picture: the angled lines and the figures of the two dials. Their nodes are made once for each look
 -- and put into every build as they are; EdgeTX only reads them.
 local STILL = {
   lines = function(P, size, look) frame(P, size, look, size.lines) end,
   flight = function(P, size, look) frame(P, size, look, size.flight.lines) end,
   left = function(P, size, look)
     local a = size.left
-    P.arc(a.x, a.y, a.r, 180, 270, look.dim)
-    P.cuts("left")
     P.scale(a.x, a.y, a.text, 180, 90, a.figures)
   end,
   amp = function(P, size, look, scale)
     local a = size.amp
-    P.arc(a.x, a.y, a.r, 135, 405, look.dim)
-    P.cuts("amp")
     -- On the small screens there is no room for a figure beside the needle: only the two ends are named, below it.
     if a.ends then
       P.text(a.x - a.ends[1], a.ends[2], "0", look.muted)
@@ -260,16 +263,22 @@ end
 
 --- The title right in front of the value: for two values side by side.
 local LONGEST = { [2] = "88.88", [1] = "88.8" }
-local function beside(P, key, x, right, base, after)
+-- The room it takes, or nil where there is nothing to show; then its title, the room of the value and the unit.
+local function roomBeside(P, key, after)
   local v, font = P.v, P.size.small
   local id = v.ids[key]
   local place = PLACES[id]
-  if not place or not v.seen[id] then return x, right end
+  if not place or not v.seen[id] then return nil end
   local unit = unitOf(v, place)
   local title = (after and place.tag and TAGS[place.tag] .. " " or "") .. place.title
   local slot = place.text and width(v.t[key] or "--", font) or width(place.longest or LONGEST[place.decimals] or "888", font)
-  local all = width(title, font) + 5 + slot + (unit and width(" " .. unit, font) or 0) + 2
-  if all > right - x then return x, right end
+  return width(title, font) + 5 + slot + (unit and width(" " .. unit, font) or 0) + 2, title, slot, unit
+end
+
+local function beside(P, key, x, right, base, after)
+  local v, font = P.v, P.size.small
+  local all, title, slot, unit = roomBeside(P, key, after)
+  if not all or all > right - x then return x, right end
   if key == "info2" or key == "top" then x = right - all end
   P.text(x, base, title, P.look.muted)
   local t, to = v.t, x + width(title, font) + 5 + slot
@@ -358,6 +367,14 @@ local function strip(P, size, look, v, ctx, after)
   local s, font = size.strip, size.small
   local x, base = s.x, s.base
   if ctx and ctx.action then x = buttons(P, size, look, ctx) end
+  -- The right end first: what is left of the line decides whether the word GOV finds room.
+  local right = s.right
+  if after and ctx and ctx.action and size.flight.button then
+    flightButton(P, size, look, ctx, "openView:flight")
+    right = size.flight.button - 6
+  end
+  right = sender(P, size, look, v, right)
+  local arm, gap = width(ARM[v.arm] or "", font), math.min(14, s.gap)
   if v.profile then
     local title = "@i18n(widgets.dashboard.profile)@ "
     P.text(x, base, title, look.muted)
@@ -366,22 +383,25 @@ local function strip(P, size, look, v, ctx, after)
   end
   if v.governor then
     local title = "@i18n(theme.governor)@ "
+    -- The usual states have one room, so that nothing behind them moves from one to the next.
+    local room = math.max(width(v.governor, font), v.governorRoom)
     -- The word GOV gives way before the arm state and the value at the right do.
-    if x + width(title .. v.governor, font) + s.gap + width(ARM.disarmed, font) > s.room then title = "" end
+    local ends = x + width(title, font) + room + s.gap
+    if ends + width(ARM[v.arm] or ARM.disarmed, font) > s.room
+      or math.max(s.arm, ends) + arm + gap + (roomBeside(P, "top", after) or 0) > right then title = "" end
     if title ~= "" then P.text(x, base, title, look.muted) end
-    P.text(x + width(title, font), base, function() return v.governor or "--" end, P.figure)
-    x = x + width(title .. v.governor, font) + s.gap
+    -- A longer state is drawn by the screen that has the room for it: until that stands, the word before it stays.
+    local built, word = v.governed, v.governor
+    P.text(x + width(title, font), base, function()
+      if v.governed == built then word = v.governor or "--" end
+      return word
+    end, P.figure)
+    x = x + width(title, font) + room + s.gap
   end
-  -- The longest state of the governor pushes the next word on.
+  -- A longer state of the governor pushes the next word on.
   local at = math.max(s.arm, x)
   if v.arm then P.text(at, base, ARM[v.arm], v.arm == "armed" and not v.old and look.text or look.muted) end
-  local right = s.right
-  if after and ctx and ctx.action and size.flight.button then
-    flightButton(P, size, look, ctx, "openView:flight")
-    right = size.flight.button - 6
-  end
-  right = sender(P, size, look, v, right)
-  beside(P, "top", at + width(ARM[v.arm] or "", font) + 14, right, base, after)
+  beside(P, "top", at + arm + gap, right, base, after)
 end
 
 -- A box in the colour of the ground with others in it. In full screen EdgeTX lets a box scroll and draws bars over
@@ -406,23 +426,25 @@ local function pressable(P, size, look, v, ctx, name, after)
   P.into(inner, x + dx, y + dy)
 end
 
--- On the small screens the box of a number reaches under what is beside it. So the numbers come first here, then the
--- ring and the scale, then the units.
+-- On the small screens the box of a number reaches under what is beside it. So the numbers come first here, right behind the
+-- picture with the unlit ring, then its lit part, then the units.
 local function battery(P, size, look, v, after)
   local ring, used, fuel = size.ring, size.used, size.fuel
+  P.dial("ring")
   -- Four places leave room on the left, so the unit keeps away from the ring; five need it all.
   local back = v.usedPlaces == 4 and used.back or 0
-  if v.seen.used then P.number("used", used.right - back, used.y, size.little, v.usedPlaces) end
+  if v.usedKnown then P.number("used", used.right - back, used.y, size.little, v.usedPlaces) end
   if v.fuelKnown then
     P.number("fuel", fuel.right, fuel.y, size.big, 3, { color = v.ring ~= "ok" and not v.old and look[v.ring] or nil })
   end
-  P.arc(ring.x, ring.y, ring.r, 135, 405, look.dim)
+  -- The box of five places reaches over some blocks of the ring's picture: these are drawn once more.
+  if v.usedKnown and v.usedPlaces == 5 and ring.over then P.arc(ring.x, ring.y, ring.r, ring.over[1], ring.over[2], look.dim) end
   if v.fuelKnown then
     local color = v.old and look.old or look[v.ring]
     P.arc(ring.x, ring.y, ring.r, 135, function() return 135 + v.lit * 15 end, color)
     P.nodes[#P.nodes].visible = function() return v.lit > 0 end
   end
-  if v.seen.used then P.text(used.unit - back, used.y + size.little, "mAh", look.muted) end
+  if v.usedKnown then P.text(used.unit - back, used.y + size.little, "mAh", look.muted) end
   if v.fuelKnown then
     P.text(fuel.unit, fuel.y + size.big, "%", look.muted)
     -- The level the flight went down to, which a pack that recovers may lie above.
@@ -452,7 +474,7 @@ local function selector(P, size, look, v)
   end
   local spec = v.packCells .. (v.packCells ~= "" and v.packSize ~= "" and "  " or "") .. v.packSize
   if not s.above and v.packSize ~= "" then spec = spec .. " mAh" end
-  if spec ~= "" and not (s.above and (flying or v.seen.used)) then
+  if spec ~= "" and not (s.above and (flying or v.usedKnown)) then
     P.text(cx - width(spec, font) // 2, s.above or s.spec, spec, look.muted)
   end
   if v.packName ~= "" then
@@ -767,6 +789,7 @@ function Screen.phase(name)
   -- a telemetry read in it as well. So the first key is only a name for the build to come, which has a pass of its
   -- own and works the values out there; the name then goes on standing for the key of that build.
   local FIRST, waiting, built = "first", true, nil
+  local armed, standing, zoned
 
   function M.renderKey(zone, state)
     local name = (zone.w or 0) .. "x" .. (zone.h or 0) .. FIRST
@@ -775,8 +798,14 @@ function Screen.phase(name)
       if size and done ~= size then ahead(size, state, true) end
       return name
     end
+    -- The pass the model is disarmed in has the most to do of a whole flight, since the suite ends the flight's records then.
+    -- So nothing is worked out in it: the screen stands as it is for this one pass, and the next one sees to it.
+    local landing = armed == true and state.armed ~= true and zoned == name
+    armed, zoned = state.armed, name
+    if landing then return standing end
     local key = update(zone, state)
-    return key == built and name or key
+    standing = key == built and name or key
+    return standing
   end
 
   function M.build(zone, state, ctx)
@@ -784,6 +813,8 @@ function Screen.phase(name)
     if waiting then
       v.ids = nil
       waiting, built = false, update(zone, state)
+      standing = (zone.w or 0) .. "x" .. (zone.h or 0) .. FIRST
+      armed, zoned = state.armed, standing
     end
     local size = sizeFor(zone)
     local look = lookOf(v.look)
@@ -810,6 +841,9 @@ function Screen.phase(name)
     selector(P, size, look, v)
     P.into()
     P.cuts("ring")
+    -- Ahead of the places at their right, which reach over the corners of the pictures.
+    if v.seen.left then P.dial("left") end
+    if v.seen.amp then P.dial("amp") end
     -- Behind the battery, whose place begins right under the buttons.
     strip(P, size, look, v, ctx, after)
     -- Ahead of the rows, so that a long unit there stands over the picture and not under it.
