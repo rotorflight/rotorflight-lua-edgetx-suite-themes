@@ -82,6 +82,8 @@ end
 
 local function battery(v, state)
   local fuel, volts = state.fuelTelemetrySeen == true and state.mainPowerLost ~= true and state.fuel or nil, packVoltage(state)
+  -- A nitro (the governor's mode 4) may have no pack at the flight controller, and its receiver's pack at the BEC's input.
+  if not volts and state.governorMode == 4 then volts = positive(state.bec_voltage) end
   local levels, level = state.fuelLevels, 0
   local foot = pack(positive(state.batteryProfile), tonumber(state.batteryCellCount), volts)
   if state.mainPowerLost == true then level = 2
@@ -93,7 +95,7 @@ local function battery(v, state)
   if type(fuel) == "number" or not volts then
     ring(v.ring[1], "@i18n(widgets.dashboard.battery)@", type(fuel) == "number" and fuel or nil, fuel and whole(fuel), "%", 100, foot, level)
   else
-    -- No level of the battery: its voltage takes the place, on a nitro that of the receiver's pack.
+    -- No level of the battery: its voltage takes the place.
     ring(v.ring[1], "@i18n(widgets.dashboard.battery)@", volts, format("%.1f", volts), "V", 0, foot, level)
   end
 end

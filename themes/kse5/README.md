@@ -1,0 +1,102 @@
+# KSE5
+
+A dashboard after Kyle Stacy's KSE5: four thin rings for the battery, the headspeed, the current and the ESC
+temperature, each with the highest value of the flight below it, over the picture of your model and four
+tiles. After the flight the same places show what it reached. His 22 colour themes are there, and one that
+follows the colours of the suite. In full screen a press on a ring, a tile or the link opens a page with
+more.
+
+Not continuously tested by the Rotorflight team.
+
+| Before the flight | In flight | After the flight |
+| --- | --- | --- |
+| ![Before the flight](screenshots/preflight.png) | ![In flight](screenshots/inflight.png) | ![After the flight](screenshots/postflight.png) |
+
+## Credits
+
+**KSE5 is a dashboard by Kyle Stacy: https://github.com/kylestacy2/KSE-Dashboards.** The design is his: the four rings with
+the highest value below each, the tiles with the bar at their side, the picture with the number of flights, and the 22 colour
+themes with their names. The code is not: this theme is written anew for the suite's theme contract, after his description
+and his published pictures. It holds none of his files, neither code nor pictures nor sounds. The colours were measured
+from those pictures.
+
+His own KSE5 is a widget that runs without the suite. This theme runs inside the suite and leaves to it what the suite does already.
+
+The suite brings a theme named *@KSE5* as well. That one is made of the suite's own tiles, with other screens in and after the
+flight, and has no colour themes. This one keeps the original's one screen for the whole flight and its colours. Both can be on the card.
+
+## What it shows
+
+| Screen | Readings |
+| --- | --- |
+| Before and in the flight | rings: battery with its profile, cells and pack voltage; headspeed, current and ESC temperature, in flight each with its highest value of the flight; tiles: governor, BEC voltage, voltage per cell, capacity used in mAh; at the top the model's name, the flight time, the PID and the rate profile, the link, the transmitter's battery; below the picture the number of flights |
+| After the flight | rings: lowest battery level with the cells and the lowest pack voltage; highest headspeed with the lowest, highest current with the highest power, highest and lowest ESC temperature; tiles: lowest link quality, BEC voltage and voltage per cell, capacity used; flight time |
+
+- **Warnings:** the ring of the battery turns amber and red at the levels set for all themes under *Settings* → *Dashboard* →
+  *Theme*, that of the ESC temperature at those of its announcement under *Settings* → *Audio* → *Events*. The title of the ring
+  stands on a filled strip then, so that it is seen in every colour theme. Before the flight amber also means that the pack was not full
+  when it was plugged in. The bars of the link turn at the levels of the link quality's announcement.
+- **Before the flight** the governor's tile says *DISARMED*, or *BLOCKED* with the first reason that blocks arming and how many more there are.
+- **After the flight,** once the helicopter is switched off, *DISCONNECTED* stands at the top and the figures of the flight stay.
+- The voltage of a cell is that of the pack divided by the number of its cells.
+- A reading the helicopter does not send shows dashes and an empty ring.
+
+### In full screen
+
+| Press on | It opens |
+| --- | --- |
+| the three lines at the top left | the quick menu |
+| the battery | the page with the battery |
+| headspeed, current, ESC temperature | the page with the telemetry |
+| the four tiles | the page with the status |
+| the link and the transmitter's battery | the page with the link |
+
+They are the suite's pages, in the colours chosen here. A short press on RTN leaves full screen.
+
+## Settings
+
+They are at *System* → *Settings* → *Dashboard* → *Settings* → *KSE5*, on the pages *Look* and *Keys*.
+
+| Setting | Range | Default | What it does |
+| --- | --- | --- | --- |
+| Colour scheme | As the suite, or one of Kyle Stacy's 22: Dark, Light, Arctic Blue, Midnight Violet, Orange, Red, Blue, Pink, Green, Purple, Reef, Royal, Ember, Graphite, Glacier, Sunset, Synthwave, Gulf, Voltage, Titanium Ember, Aurora, Desert Night | Dark | *As the suite* takes the suite's own colours, light or dark as chosen under *Settings* → *General* → *Appearance*. |
+| Headspeed: ring full at | 500 to 6000 rpm | 3000 rpm | Where the ring is closed. The figure goes on above it. |
+| Current: ring full at | 10 to 500 A | 150 A | The same, where the suite has no current limit of the ESC on file; with one the ring is full at that limit. |
+| ESC temperature: ring full at | 40 to 150 °C | 100 °C | The same. |
+| Keys: PAGE >, PAGE <, MDL, SYS, TELE | Nothing, Quick menu, Main menu, Flight log, Exit fullscreen | Nothing | What a key does in full screen. It counts only for a key that stands on *Theme* at *System* → *Settings* → *Dashboard* → *Keys*. |
+
+**Another colour for each helicopter:** *System* → *Settings* → *Dashboard* → *Settings* → *Per-Model Settings*, choose the model, then this theme.
+
+In *Light*, *Red*, *Pink*, *Sunset* and *Gulf* a few of his colours are made lighter or darker, as far as it takes to read them on their ground.
+
+## If you come from the KSE5 widget
+
+| Setting of the widget | In the suite |
+| --- | --- |
+| Theme | *Colour scheme*, above, also for each model |
+| Heli Type | Not needed: the theme shows what the helicopter sends. A nitro without a battery level shows its voltage in the first ring. |
+| Battery Reserve % | *Setup* → *Power* → *Battery*, *Consumption reserve* |
+| Battery Voice | *Settings* → *Audio* → *Events* |
+| Motor Switch | Not needed: the suite reads from the flight controller whether the model is armed and what the governor does. |
+| Flight Counter | The flights the flight controller counts; to correct the number: *Setup* → *Controls* → *Stats* |
+| KSE Counter Min | Not there: the flight controller decides what counts as a flight |
+| TX Battery | The battery range in the radio's own settings |
+| Rx Pack Minimum, Maximum | Not there: the voltage is shown without a percentage |
+| A tap for the battery profile | The quick menu |
+| Model image | A file in `/IMAGES` named like the craft, or the picture in the radio's model settings |
+
+OMPHOBBY models without Rotorflight are not supported by the suite.
+
+## Good to know
+
+- **It needs the suite 0.4.0 or later.** An older one shows its *Default* theme instead.
+- **To choose it:** *System* → *Settings* → *Dashboard* → *Theme*.
+- **To install it:** with the Rotorflight updater, whose part for themes is a preview: [With the updater](../../README.md#with-the-updater).
+  By hand the texts have to be put in first: [By hand](../../README.md#by-hand).
+- When the link is lost in flight, the suite's waiting screen takes the place of the theme until everything is read again.
+- Without a picture of the model the suite's logo stands there.
+- A smaller widget shows the rings alone, as many as find room, and a very small one the battery as a figure over a bar.
+
+## Changes
+
+- **0.1.0** First version.

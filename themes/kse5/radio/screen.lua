@@ -233,8 +233,12 @@ function Screen.phase(phase)
   local v = Values.new()
   local P = { sources = Values.sources(phase) }
 
+  -- The first key is asked for in the pass that loads the phase, the dearest of a flight: the figures wait for the build,
+  -- which has a pass of its own behind it.
+  local loaded = false
   function P.renderKey(zone, state)
-    Values.update(phase, state, v)
+    if loaded then Values.update(phase, state, v) end
+    loaded = true
     return (zone.w or 0) .. "x" .. (zone.h or 0)
   end
 
