@@ -117,12 +117,17 @@ They are at *System* → *Settings* → *Dashboard* → *Settings* → *Cockpit*
   small one is enlarged and gets softer. Without one a helicopter in Rotorflight's design stands there.
 - A reading your helicopter does not send leaves its place empty. One that stops becomes dashes, or keeps its
   last figure where the suite does; right after a new connection the suite still holds some figures of the one
-  before until new ones arrive. A battery consumption of 0 mAh is not shown, since it cannot be told from none.
+  before until new ones arrive. Before the flight a battery consumption of 0 mAh is not shown; from the arming on it stands there
+  where the helicopter sends its consumption.
 - On a nitro without a battery level the ring stays unlit.
 - **When the link is lost in flight** the screen stays until everything is read again: LINK LOST with the time since then stands in red, the helicopter's figures turn
   grey as the last ones there were, the battery level is the one from before, and what tells of the link itself is empty. The flight time and
   the transmitter's battery go on. The pages behind a press close, and can be opened again once the helicopter is back. A widget too small for
   the cockpit shows the red field alone. Armed but not flying yet, the suite shows its own waiting screen instead.
+- The highest current of the flight can begin as dashes. The page of the telemetry shows the capacity used as the suite hands it over, also a
+  0 that no helicopter has sent.
+- Should the picture of a dial be missing on the card, its needle, its figures and the digits still stand there, and so does the lit
+  part of the battery ring.
 - From 100 minutes on the flight time is in hours and minutes, and says so.
 - Temperatures and heights are shown in the units chosen under *Settings* → *Localization*.
 - A widget too small for the cockpit shows the battery as a figure over a bar, with the headspeed and the
@@ -132,9 +137,12 @@ They are at *System* → *Settings* → *Dashboard* → *Settings* → *Cockpit*
 
 The helicopter without a picture is rendered from the 3D model of the
 [Rotorflight Configurator](https://github.com/rotorflight/rotorflight-configurator) (`resources/models/bell_cw`,
-at 0647cbfc, GPL-3.0). Everything else is drawn by the theme.
+at 0647cbfc, GPL-3.0). The battery ring and the two dials are pictures made for this theme from the measures of its own layout.
+Everything else is drawn by the theme.
 
 ## Changes
 
+- **0.1.2** The battery ring and the two dials are drawn finer, the digits are bolder on 800x480,
+  and between arming and lift-off the screen is built anew less often.
 - **0.1.1** The throttle dial shows on the ground, also at 0 %.
 - **0.1.0** First version.

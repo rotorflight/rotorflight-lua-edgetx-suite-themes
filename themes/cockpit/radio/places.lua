@@ -5,6 +5,7 @@
 --                  reading of 0 from none
 --   field alone    a field where 0 is no reading
 --   source         a reading of `state.derived`, nil where there is none
+--   highest, of    the highest of this flight so far, and the sensor it is taken from
 --   digits, point  for the rows with digits: how many, and how many of them behind the point. Without
 --                  `digits` a value is for the small text only, as it can be longer than a row
 --   decimals       decimals in the small text
@@ -21,7 +22,7 @@ return {
   bec_current = { title = "@i18n(theme.bec_current)@", unit = "A", digits = 3, point = 1, decimals = 1, source = "Ibec" },
   bec_temp = { title = "@i18n(theme.bec_temp)@", heat = true, digits = 3, source = "Tbec" },
   current = { title = "@i18n(theme.current)@", unit = "A", digits = 3, field = "current", sensor = "Curr", record = "maxCurrent", tag = "max" },
-  max_current = { title = "@i18n(theme.max)@", unit = "A", highest = "maxCurrent", record = "maxCurrent" },
+  max_current = { title = "@i18n(theme.max)@", unit = "A", highest = "maxCurrent", of = "Curr", record = "maxCurrent" },
   watts = { title = "@i18n(theme.watts)@", unit = "W", longest = "88888", field = "watts", sensor = "Curr", record = "maxWatts", tag = "max" },
   esc_temp = { title = "@i18n(theme.esc)@", heat = true, digits = 3, source = "temp_esc", record = "maxEscTemp", tag = "max" },
   esc_load = { title = "@i18n(theme.esc_load)@", unit = "%", digits = 3, source = "esc_load" },

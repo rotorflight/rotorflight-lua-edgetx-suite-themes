@@ -22,6 +22,17 @@ local GOVERNOR = {
   [8] = "@i18n(widgets.governor.BAILOUT)@", [100] = "@i18n(widgets.governor.DISABLED)@",
 }
 
+-- The states of an ordinary flight, from the arming to the landing. The line at the top keeps the room of the longest of them,
+-- so that the governor going from one to the next is no other screen; only a longer state (an autorotation) is.
+local USUAL, governorRoom = { 0, 1, 2, 4, 5 }, nil
+local function roomOfGovernor()
+  if not governorRoom then
+    governorRoom = 0
+    for _, state in ipairs(USUAL) do governorRoom = math.max(governorRoom, (lcd.sizeText(GOVERNOR[state], SMLSIZE))) end
+  end
+  return governorRoom
+end
+
 -- What the message says for each matter Status.judge names. The link's figure is put behind its word,
 -- and the ESC's own fault report has a text of its own.
 local WORDS = {
@@ -33,7 +44,7 @@ local WORDS = {
 local NONE = {}
 -- The sensors behind the fixed fields that every screen of the ground and the flight shows, by the names the flight
 -- controller's sensors have: the suite's own word for a field, as throttle_percent, answers 0 for one never read.
-local FIELDS = { "Hspd", "Gov", "Curr", "Thr" }
+local FIELDS = { "Hspd", "Gov", "Curr", "Thr", "Capa" }
 
 -- The values that tell of the link itself: without one they say nothing any more.
 local OF_LINK = { link = true, rssi = true, rsnr = true, tq = true, tx_power = true }
@@ -173,6 +184,8 @@ local function reading(id, place, phase, state, derived, heard)
   elseif place.highest then
     local record = state.flight and state.flight.current
     value = record and record[place.highest]
+    -- Its place is there from the arming on, as dashes: the first current would be another screen otherwise.
+    if phase == "inflight" and type(derived[place.of] or heard[place.of]) == "number" then return value, true end
   elseif place.source then value = derived[place.source]
   elseif place.sensor then value = read(state[place.field], derived[place.sensor] or heard[place.sensor])
   elseif place.field then value = positive(state[place.field]) end
@@ -253,8 +266,14 @@ local function pack(phase, state, v)
     n.used, v.cells = landed(state)
   else
     n.used = positive(state.consumedMah)
+    -- From the arming on 0 mAh is a figure where the helicopter sends a consumption: its place stands there from the start, and
+    -- the first mAh is no other screen. Once there it stays, also when the link goes. On the ground the name of the pack has it.
+    v.zero = phase == "inflight" and state.consumedMah == 0 and (v.zero or type((state.derived or NONE).Capa or v.spared and v.spared.Capa) == "number")
+    if v.zero then n.used = 0 end
   end
   n.used = n.used and floor(n.used + 0.5) or nil
+  -- A 0 is no reading that keeps the place behind an arming without a flight.
+  v.usedKnown = v.zero or seenOr(v, "used", n.used)
   local size = capacity(state)
   v.usedPlaces = ((size or 0) > 9999 or (n.used or 0) > 9999) and 5 or 4
   v.fuelKnown = seenOr(v, "fuel", fuel)
@@ -278,7 +297,7 @@ function Values.battery(phase, state, v)
   choose(phase, state, v)
   local _, size = pack(phase, state, v)
   v.old = phase ~= "postflight" and (state.rfConnected ~= true or state.linkLostSeconds ~= nil)
-  return table.concat({ phase, v.look, v.ring, v.fuelKnown and "f" or "", v.usedPlaces, seenOr(v, "used", v.n.used) and "u" or "",
+  return table.concat({ phase, v.look, v.ring, v.fuelKnown and "f" or "", v.usedPlaces, v.usedKnown and "u" or "",
     profiles(v, state, phase, size), v.old and "o" or "" }, "|")
 end
 
@@ -318,14 +337,15 @@ function Values.update(phase, state, v)
     local id = ids[key]
     local place = PLACES[id]
     if place then
-      local text
+      local text, stands
       if place.text then text = textOf(id, state, derived)
       else
-        local value = reading(id, place, phase, state, derived, heard)
+        local value
+        value, stands = reading(id, place, phase, state, derived, heard)
         text = value and format("%." .. (place.decimals or 0) .. "f", inUnit(v, place, value)) or nil
       end
       -- Such a text gets its room by its length, which is why that is in the key.
-      if seenOr(v, id, text) then mask[#mask + 1] = key .. id .. (place.text and #(text or "--") or "") end
+      if seenOr(v, id, text or stands) then mask[#mask + 1] = key .. id .. (place.text and #(text or "--") or "") end
       t[key] = text or "--"
     end
   end
@@ -348,8 +368,10 @@ function Values.update(phase, state, v)
   local live, size = pack(phase, state, v)
   local fuel = n.fuel
 
+  -- The figures of the bands, where bands are drawn: the small screens have them on a page of their own, and the pass of a landing
+  -- has little left.
   local flown = ""
-  if after then
+  if after and v.bands then
     v.f = v.f or {}
     flown = Flight.update(v.f, state, derived, v.scale, v.cells, v.heatUnit)
   end
@@ -411,6 +433,10 @@ function Values.update(phase, state, v)
     if state.armed == true then v.arm = "armed" elseif state.armedTaken ~= false then v.arm = "disarmed" end
   end
 
+  -- On the ground the word stands as long as it is, armed it has its room.
+  v.governorRoom = v.arm == "armed" and roomOfGovernor() or 0
+  v.governed = v.governor and (lcd.sizeText(v.governor, SMLSIZE) > v.governorRoom and #v.governor or 0) or ""
+
   v.title = "@i18n(theme.flight)@" .. (positive(state.flights) and " " .. whole(state.flights) or "")
 
   if v.compact then
@@ -423,10 +449,9 @@ function Values.update(phase, state, v)
     v.time = phase ~= "preflight" and format(v.hours and "%d:%02d h" or "%02d:%02d", floor(n.time / 100), n.time % 100) or nil
   end
 
-  local used = seenOr(v, "used", n.used) and "u" or ""
   return table.concat({ phase, v.look, v.warn, v.critical, v.scale, v.level, tostring(matter), v.ring, v.linkColor, v.linkKnown and "l" or "",
-    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.txKnown and #v.tx or "", v.usedPlaces, used, profiles(v, state, phase, size), v.hours and "h" or "",
-    tostring(v.arm), #v.title, v.governor and #v.governor or 0, v.profile and #v.profile or 0, v.heatUnit, v.metreUnit,
+    table.concat(mask, ","), flown, v.fuelKnown and "f" or "", v.txKnown and #v.tx or "", v.usedPlaces, v.usedKnown and "u" or "", profiles(v, state, phase, size), v.hours and "h" or "",
+    tostring(v.arm), #v.title, v.governed, v.profile and #v.profile or 0, v.heatUnit, v.metreUnit,
     tostring(v.arming), tostring(v.reasons), derived.model_name or "", matter == "esc_status" and v.word or "", v.word and #v.word or 0, v.compact and "c" or "" }, "|")
 end
 
