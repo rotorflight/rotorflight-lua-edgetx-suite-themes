@@ -152,7 +152,8 @@ local function gauge(nodes, v, look, i, x, y, w, h, own)
   local radius = min(floor((bottom - top) / 2), floor(w / 2) - M.corner)
   local cy = top + floor((bottom - top) / 2)
   -- The ring is empty from 0 to 0 and closed from 0 to 360, which the radio draws whole; between them it begins at the top.
-  nodes[#nodes + 1] = { type = "arc", x = middle, y = cy, radius = radius, thickness = thick, bgColor = look.track, bgStartAngle = 0, bgEndAngle = 360,
+  nodes[#nodes + 1] = { type = "arc", x = middle, y = cy, radius = radius, thickness = thick, bgColor = look.track, bgOpacity = 255, bgStartAngle = 0,
+    bgEndAngle = 360,
     startAngle = function() return at.angle >= 360 and 0 or 270 end, endAngle = function() return at.angle >= 360 and 360 or 270 + at.angle end,
     color = function() return at.level == 2 and look.error or at.level == 1 and look.warning or own end }
 
