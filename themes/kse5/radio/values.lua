@@ -178,29 +178,19 @@ local function live(v, state, derived, options)
   v.time = clock(state.flightSeconds)
 end
 
---- The cells the flight was flown with, and its lowest voltage. At the landing another pack can be plugged in already, so that count
---- comes second. The flight controller can answer one cell for a pack of twelve, which leaves a voltage no cell has; and the record
---- takes the last volts of a pack that came off for its lowest, which is no voltage of a pack.
-local function flown(state, record)
-  local flight, lowest, cells = state.flight or {}, positive(record.minVoltage), nil
-  for i = 1, 2 do
-    local count = positive(tonumber(i == 1 and flight.lastCells or i == 2 and state.lastFlightEndingCells))
-    if not cells and count and not (lowest and lowest / count > 4.5) then cells = count end
-  end
-  if state.batteryCellSource == "voltage" then cells = nil end
-  if lowest and (lowest <= 1 or cells and lowest / cells <= 2) then lowest = nil end
-  return cells, lowest
-end
-
 --- After the flight: the same places with what the flight reached, out of its record, which stands still.
 local function landed(v, state, _, options)
   local record = state.flight and state.flight.last or {}
-  local cells, lowest = flown(state, record)
+  -- The record takes the last volts of a pack that came off for its lowest: no pack goes down to half of what it had. The voltage
+  -- stands for the whole pack, since the number of cells kept with the flight can be another pack's or a guess.
+  local lowest, highest = positive(record.minVoltage), positive(record.maxVoltage)
+  if lowest and lowest <= (highest or 0) / 2 then lowest = nil end
+  local foot = highest and most(format("%.1fV", highest)) or nil
   local fuel, alone = record.minFuel and floor(record.minFuel + 0.5), lowest or state.governorMode == 4 and positive(record.minBecVoltage) or nil
   if fuel or not alone then
-    ring(v.ring[1], "@i18n(theme.min_battery)@", fuel, fuel and whole(fuel), "%", 100, pack(nil, cells, lowest), fuel and fuelLevel(state, fuel) or 0)
+    ring(v.ring[1], "@i18n(theme.min_battery)@", fuel, fuel and whole(fuel), "%", 100, foot, fuel and fuelLevel(state, fuel) or 0)
   else
-    ring(v.ring[1], "@i18n(theme.min_battery)@", alone, format("%.1f", alone), "V", 0, pack(nil, cells))
+    ring(v.ring[1], "@i18n(theme.min_battery)@", alone, format("%.1f", alone), "V", 0, foot)
   end
   local rpm, current, temp = positive(record.maxRpm), record.maxCurrent, record.maxEscTemp
   ring(v.ring[2], "@i18n(widgets.dashboard.fields.max_rpm_title)@", rpm, rpm and whole(rpm), "@i18n(theme.rpm)@", options.rpm,
@@ -214,7 +204,7 @@ local function landed(v, state, _, options)
 
   tile(v.tile[1], "@i18n(widgets.dashboard.fields.min_link_title)@", record.minLq and whole(record.minLq) .. " %")
   tile(v.tile[2], "@i18n(theme.min_bec)@", volts(positive(record.minBecVoltage)))
-  tile(v.tile[3], "@i18n(theme.min_cell)@", cells and lowest and volts(lowest / cells, 2) or nil)
+  tile(v.tile[3], "@i18n(theme.min_pack)@", volts(lowest))
   tile(v.tile[4], "@i18n(theme.used)@", record.maxConsumedMah and whole(record.maxConsumedMah))
   v.time = clock(state.lastFlightSeconds)
 end

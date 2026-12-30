@@ -34,7 +34,7 @@
   "min": "MIN %s",
   "min_battery": "MIN BATTERY",
   "min_bec": "MIN BEC",
-  "min_cell": "MIN CELL",
+  "min_pack": "MIN PACK",
   "profiles": "Profile %s / Rate %s",
   "rings": "Rings",
   "rpm": "RPM",

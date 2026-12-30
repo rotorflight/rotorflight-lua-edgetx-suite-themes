@@ -30,7 +30,7 @@ flight, and has no colour themes. This one keeps the original's one screen for t
 | Screen | Readings |
 | --- | --- |
 | Before and in the flight | rings: battery with its profile, cells and pack voltage; headspeed, current and ESC temperature, once armed each with its highest value since then; tiles: governor, BEC voltage, voltage per cell, capacity used in mAh; at the top the model's name, the flight time, the PID and the rate profile, the link, the transmitter's battery; below the picture the number of flights |
-| After the flight | rings: lowest battery level with the cells and the lowest pack voltage; highest headspeed with the lowest, highest current with the highest power, highest and lowest ESC temperature; tiles: lowest link quality, BEC voltage and voltage per cell, capacity used; flight time |
+| After the flight | rings: lowest battery level with the highest pack voltage; highest headspeed with the lowest, highest current with the highest power, highest and lowest ESC temperature; tiles: lowest link quality, BEC voltage and pack voltage, capacity used; flight time |
 
 - **Warnings:** the title of a ring stands on a filled strip when something is wrong, and the ring changes its colour. The battery's does it
   in two steps, at the levels set for all themes under *Settings* → *Dashboard* → *Theme*, the ESC temperature's at those of its announcement
@@ -38,10 +38,11 @@ flight, and has no colour themes. This one keeps the original's one screen for t
   second is white or black. Before the flight the battery's first step also means that the pack was not full when it was plugged in, and the second,
   with dashes, that the main pack is gone while the flight controller still answers.
 - **The four bars of the link** change their colour at the levels of the link quality's announcement. On a receiver that sends a signal strength alone they do not.
-- **Before the flight** the governor's tile says *DISARMED*, or *BLOCKED* with the number of reasons that block arming and the first of them.
-- **After the flight,** once the link to the helicopter is gone, *DISCONNECTED* stands at the top and the figures of the flight stay. After an arming without a flight the
+- **Before the flight,** as soon as the arm state has been read, the governor's tile says *DISARMED*, or *BLOCKED* with the number of reasons that block arming and the first of them.
+- **After the flight,** once the link to the helicopter is gone, *DISCONNECTED* stands at the top of the whole screen and the figures of the flight stay. After an arming without a flight the
   screen from before it comes back. The capacity used is the highest count of this flight; after a second flight with the same pack the first one can be in it.
 - The voltage of a cell is that of the pack divided by the number of its cells. While that number is only estimated or, before the flight, not certain, dashes stand there.
+  After the flight the voltage is that of the whole pack.
 - A reading whose sensor is silent shows dashes and an empty ring.
 
 ### In full screen
@@ -85,7 +86,7 @@ In *Light*, *Red*, *Pink*, *Sunset* and *Gulf* a few of his colours are made lig
 | KSE Counter Min | Not there: the flight controller decides what counts as a flight |
 | TX Battery | The battery range in the radio's own settings |
 | Rx Pack Minimum, Maximum | Not there: the voltage is shown without a percentage |
-| A tap for the battery profile | The quick menu, *Battery Profile*, while the model is disarmed. A press on the battery opens the page with the battery |
+| A tap for the battery profile | The quick menu, *Battery Profile*, while the model is disarmed and has a battery profile with a capacity. A press on the battery opens the page with the battery |
 | Model image | A file in `/IMAGES` named like the craft, one with the number of cells behind it first (`My Heli-12S`), else the picture in the radio's model settings |
 
 OMPHOBBY models without Rotorflight are not supported by the suite.
@@ -97,12 +98,17 @@ OMPHOBBY models without Rotorflight are not supported by the suite.
 - **To install it:** with the Rotorflight updater, whose part for themes is a preview: [With the updater](../../README.md#with-the-updater).
   By hand the texts have to be put in first: [By hand](../../README.md#by-hand).
 - **It reads the sensors by the names Rotorflight gives them:** `Hspd`, `Curr`, `Gov`, `Vbec`, `Capa`. A helicopter that sends them under other
-  names shows dashes there.
+  names shows dashes there. The capacity used is the figure of the suite, so that of *SmartFuel* where it works.
 - The suite keeps the last pack voltage and link of the helicopter before. They can stand for one that sends neither.
-- A pack that gave out in flight above 2 V per cell stands as the lowest voltage after it.
-- When the link is lost in flight, the suite's waiting screen takes the place of the theme until it is connected again.
-- Without a picture of the model the suite's logo stands there.
+- A lowest pack voltage of half the highest one or less is left out: that is a pack that came off. One that gave out above that stands there.
+- When the link is lost in flight, the suite's waiting screen takes the place of the theme until it is connected again. An open quick menu stays.
+- Without a picture of the model the suite's logo stands there, all in white where its blue cannot be read on the ground.
 - A smaller widget shows the rings alone, as many as find room, and a very small one the battery as a figure over a bar.
+
+## Origin of the pictures
+
+`logo-white.png` is the Rotorflight logo of the suite (`src/rfsuite/widgets/dashboard/gfx/logo.png`, GPL-3.0) with all its letters in white. Everything else is
+drawn by the theme.
 
 ## Changes
 

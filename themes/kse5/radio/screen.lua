@@ -10,11 +10,13 @@ local Screen = {}
 local floor, max, min = math.floor, math.max, math.min
 local BIG = LCD_W >= 800
 
--- What depends on the radio's letters, which go by the screen and not by the zone. `small` and `value` are the heights of a line.
-local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, thick = 13, air = 8, corner = 6, bar = 4, edge = 3, frame = 2, ringW = 130, ringH = 130,
-  fullW = 620, fullH = 330 }
-  or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, thick = 7, air = 3, corner = 4, bar = 3, edge = 2, frame = 1, ringW = 84, ringH = 84,
-  fullW = 440, fullH = 196 }
+-- What depends on the radio's letters, which go by the screen and not by the zone. `small` and `bold` are the heights of a line, `cap`
+-- that of a large digit. `rings` is the height of the tiles with the rings in which four large digits stand inside; `ringW` and `ringH`
+-- the least of one such tile, in which a title and five small digits do; `low` the least height of the two rows of tiles.
+local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, cap = 31, thick = 13, air = 8, corner = 6, bar = 4, edge = 3,
+  frame = 2, rings = 202, low = 106, ringW = 138, ringH = 146, fullW = 620, fullH = 350 }
+  or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, cap = 23, thick = 7, air = 2, corner = 4, bar = 3, edge = 2,
+  frame = 1, rings = 133, low = 73, ringW = 100, ringH = 94, fullW = 440, fullH = 216 }
 
 local function label(nodes, x, y, w, text, color, font, align)
   nodes[#nodes + 1] = { type = "label", x = x, y = y, w = w, text = text, color = color, font = font, align = align }
@@ -154,19 +156,18 @@ local function gauge(nodes, v, look, i, x, y, w, h, own)
     startAngle = function() return at.angle >= 360 and 0 or 270 end, endAngle = function() return at.angle >= 360 and 360 or 270 + at.angle end,
     color = function() return at.level == 2 and look.error or at.level == 1 and look.warning or own end }
 
-  -- The largest letters in which the longest figure of this ring stays inside it.
-  local room, font, high = 2 * (radius - thick) - 4, STDSIZE, M.bold
-  local longest = i == 2 and "8888" or "888"
-  if lcd.sizeText(longest, DBLSIZE) <= room * 0.94 and room > M.value * 1.9 then font, high = DBLSIZE, select(2, lcd.sizeText("8", DBLSIZE))
-  elseif lcd.sizeText(longest, MIDSIZE) <= room then font, high = MIDSIZE, M.value
-  elseif lcd.sizeText(longest, BOLD) <= room then font = BOLD end
-  local _, tiny = lcd.sizeText("8", TINSIZE)
+  -- Large letters where four digits stand inside the ring with their corners, for each ring alike; else the bold ones.
+  local inner, font, high = radius - thick, BOLD, M.bold
+  local half, up = lcd.sizeText("9999", DBLSIZE) / 2, M.cap / 2 + 3
+  if half * half + up * up <= inner * inner then font, high = DBLSIZE, select(2, lcd.sizeText("8", DBLSIZE)) end
+  -- The unit below them, smaller where it would reach the ring.
   local unitFont, unitH = SMLSIZE, M.small
-  if room < high + 1.5 * M.small then unitFont, unitH = TINSIZE, tiny end
-  local ty = cy - floor((high + unitH * 0.8) / 2)
+  half, up = lcd.sizeText("AMPS", SMLSIZE) / 2, high / 2 - 3 + unitH * 0.65
+  if half * half + up * up > inner * inner then unitFont, unitH = TINSIZE, select(2, lcd.sizeText("8", TINSIZE)) end
+  local ty = cy - floor(high / 2) - 3
   if i == 2 then
     -- A small helicopter can turn at five digits.
-    fitted(nodes, middle - floor(room / 2), ty + high, room, function() return at.text end, look.text, { font, BOLD, SMLSIZE }, CENTER)
+    fitted(nodes, middle - inner, ty + high, 2 * inner - 4, function() return at.text end, look.text, { font, BOLD, SMLSIZE }, CENTER)
   else
     label(nodes, middle - radius, ty, 2 * radius, function() return at.text end, look.text, font, CENTER)
   end
@@ -191,7 +192,8 @@ local function model(nodes, v, look, x, y, w, h)
   local pad, foot = M.corner, M.bold + 4
   local fw, fh = w - 2 * pad, h - foot - pad
   area(nodes, x + pad, y + pad, fw, fh - 2, look.low)
-  local logo = suite.logo(look.scheme)
+  -- Where the blue of the suite's logo is hard to read on the ground, one that is all white (see README.md).
+  local logo = look.whiteLogo and suite.dir .. "logo-white.png" or suite.logo(look.scheme)
   nodes[#nodes + 1] = { type = "image", x = x + 2 * pad, y = y + pad + 2, w = fw - 2 * pad, h = fh - 6, file = function() return v.picture or logo end }
   area(nodes, x + pad, y + h - foot, fw, 1, look.line)
   label(nodes, x, y + h - foot + 2, w, function() return v.flights end, look.text, BOLD, CENTER)
@@ -214,7 +216,7 @@ local function whole(nodes, v, look, x, y, w, h, action)
   local gap, margin = M.gap, M.margin
   local left, top, inner = x + margin, y + M.head + gap, w - 2 * margin
   local rest = h - M.head - 2 * gap
-  local upper = floor((rest - gap) * 0.56)
+  local upper = max(floor((rest - gap) * 0.56), min(M.rings, rest - gap - M.low))
   local lowerY, lower = top + upper + gap, rest - gap - upper
   local tw = floor((inner - 3 * gap) / 4)
   local rightX, th = left + 2 * (tw + gap), floor((lower - gap) / 2)
