@@ -43,7 +43,7 @@ flight, and has no colour themes. This one keeps the original's one screen for t
   screen from before it comes back. The capacity used is the highest count of this flight; after a second flight with the same pack the first one can be in it.
 - **No cell is measured:** *V/CELL* is the voltage of the pack divided by the number of its cells. Where that number is only estimated or in doubt, the voltage of
   the pack stands there. After the flight *MIN V/CELL* goes by the number the flight was flown with, if the theme saw it stand from the
-  ground on, else *MIN PACK VOLT*.
+  ground to the landing without a longer gap, else *MIN PACK VOLT*.
 - A reading whose sensor is silent shows dashes and an empty ring.
 
 ### In full screen

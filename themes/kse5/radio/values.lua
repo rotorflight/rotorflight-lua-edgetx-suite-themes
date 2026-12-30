@@ -87,22 +87,27 @@ local function noteOf(state)
 end
 
 --- The number of cells, where it is known: one worked out from the voltage can be a cell too few. The suite takes its doubt about a
---- count back with the arming, without knowing more; here it stays until the ground says otherwise.
+--- count back with the arming, without knowing more; here it stays until another count is read or the link comes up anew.
 local function cellCount(state, note)
-  if state.cellsUnclear == true then note.doubt = true elseif state.armed ~= true then note.doubt = false end
-  local cells = tonumber(state.batteryCellCount) or 0
+  local cells, link = tonumber(state.batteryCellCount) or 0, state.linkSeconds
+  if state.cellsUnclear == true then note.doubt = cells
+  elseif cells ~= note.doubt or link and link < (note.link or 0) then note.doubt = nil end
+  note.link = link or note.link
   return cells > 0 and not note.doubt and state.batteryCellSource ~= "voltage" and cells or nil
 end
 
 --- Notes the count a flight is flown with beside its record, which is still the same table after the landing. It has to be known on
---- the ground already and to stay: a theme chosen in the flight has not seen what was in doubt before, and gets none.
+--- the ground already and to stay, and the flight to be seen without a gap of more than three seconds: while another theme or a page
+--- stands there, nobody knows what the count did.
 local function noteCells(state, note, cells)
   local flight = state.armed == true and state.flight
   if not flight or flight.armed ~= true then note.ground = cells return end
+  local now = tonumber(state.flightSeconds) or 0
   if note.record ~= flight.current then
     note.record = flight.current
-    note.cells = (tonumber(state.flightSeconds) or 60) <= 3 and cells == note.ground and cells or nil
-  elseif note.cells ~= cells then note.cells = nil end
+    note.cells = now <= 3 and cells == note.ground and cells or nil
+  elseif note.cells ~= cells or now - note.seen > 3 then note.cells = nil end
+  note.seen = now
 end
 
 local function heat(v, celsius)
@@ -214,7 +219,7 @@ end
 local function landed(v, state, _, options)
   local record = state.flight and state.flight.last or {}
   local lowest, highest = positive(record.minVoltage), positive(record.maxVoltage)
-  local cells = v.note.record == record and v.note.cells or nil
+  local cells = v.note.record == record and (tonumber(state.lastFlightSeconds) or 0) - v.note.seen <= 3 and v.note.cells or nil
   if cells and highest and highest / cells > 4.5 then cells = nil end
   -- The record takes the last volts of a pack that came off or gave out for its lowest. The suite calls the main power lost at 2 V a
   -- cell. Without their number six tenths of the highest is the limit: a cell from 4.2 V is at 2.5 V there.
