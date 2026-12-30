@@ -1,7 +1,7 @@
 {
   "amps": "AMPERE",
   "bec": "BEC",
-  "blocked": "GESPERRT",
+  "blocked": "GESPERRT: %d",
   "cell": "ZELLE",
   "current_max": "Strom: Ring voll bei",
   "flights": "%s FLÜGE",

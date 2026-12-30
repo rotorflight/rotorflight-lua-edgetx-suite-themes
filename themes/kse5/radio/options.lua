@@ -1,3 +1,21 @@
--- The theme's options with their standard values. `look` names a file look_<name>.lua, "suite" follows the colour scheme
--- of the suite; the others are where the rings are full. The ring of the current takes the ESC's limit where one is on file.
-return { look = "dark", rpm_max = 3000, current_max = 150, temp_max = 100 }
+-- The theme's options: their standard values, and where a ring can be full. The settings page and the screen both read a
+-- stored value through `ring`, so they never take it for two different things.
+local Options = {}
+
+-- `look` names an entry of looks.lua. The ring of the current takes the ESC's limit where the suite has one on file.
+Options.STANDARD = { look = "dark", rpm_max = 3000, current_max = 150, temp_max = 100 }
+
+Options.RINGS = {
+  { key = "rpm_max", label = "@i18n(theme.rpm_max)@", min = 500, max = 6000, step = 50, suffix = " rpm" },
+  { key = "current_max", label = "@i18n(theme.current_max)@", min = 10, max = 500, step = 5, suffix = " A" },
+  { key = "temp_max", label = "@i18n(theme.temp_max)@", min = 40, max = 150, step = 5, suffix = " °C" },
+}
+
+--- Where a ring is full: the stored value within its range, the standard one where none is stored.
+function Options.ring(options, at)
+  local ring = Options.RINGS[at]
+  local value = tonumber(options and options[ring.key]) or Options.STANDARD[ring.key]
+  return math.max(ring.min, math.min(ring.max, value))
+end
+
+return Options

@@ -1,11 +1,9 @@
 -- The looks by the name that is stored. Each has a file of its own, so only the one that is chosen is read from the card.
--- "suite" and its two files are this theme's own; the others are Kyle Stacy's colour themes of KSE5, under his names, with
+-- The two that follow the suite's colour scheme are this theme's own; those of the list are Kyle Stacy's colour themes of KSE5, under his names, with
 -- the colours measured from his published pictures.
 local suite = ...
 
 local LOAD = {
-  suite_dark = function() return suite.load("look_suite_dark.lua") end,
-  suite_light = function() return suite.load("look_suite_light.lua") end,
   dark = function() return suite.load("look_dark.lua") end,
   light = function() return suite.load("look_light.lua") end,
   arctic_blue = function() return suite.load("look_arctic_blue.lua") end,
@@ -32,8 +30,11 @@ local LOAD = {
 
 --- The look the pilot has chosen, for this model or for all; an unknown name is the standard one.
 return function(state)
-  local standard = suite.load("options.lua").look
+  local standard = suite.load("options.lua").STANDARD.look
   local name = state.themeConfig and state.themeConfig.look or standard
-  if name == "suite" then name = state.scheme == "dark" and "suite_dark" or "suite_light" end
+  if name == "suite" then
+    if state.scheme == "dark" then return suite.load("look_suite_dark.lua") end
+    return suite.load("look_suite_light.lua")
+  end
   return (LOAD[name] or LOAD[standard])()
 end

@@ -1,6 +1,7 @@
 -- The settings: the look and the ends of the rings, and the suite's own page for the keys in full screen.
 local suite = ...
-local OPTIONS = suite.load("options.lua")
+local Options = suite.load("options.lua")
+local STANDARD, RINGS = Options.STANDARD, Options.RINGS
 
 -- The names of looks.lua, in the order of the original's list.
 local LOOKS = {
@@ -29,26 +30,20 @@ local LOOKS = {
   { value = "desert_night", label = "@i18n(theme.look_desert_night)@" },
 }
 
-local RINGS = {
-  { key = "rpm_max", label = "@i18n(theme.rpm_max)@", min = 500, max = 6000, step = 50, suffix = " rpm" },
-  { key = "current_max", label = "@i18n(theme.current_max)@", min = 10, max = 500, step = 5, suffix = " A" },
-  { key = "temp_max", label = "@i18n(theme.temp_max)@", min = 40, max = 150, step = 5, suffix = " °C" },
-}
-
 local function look(options)
   for i = 1, #LOOKS do
     if LOOKS[i].value == options.look then return options.look end
   end
-  return OPTIONS.look
+  return STANDARD.look
 end
 
 return function(ctx)
-  local pages = ctx.phasePages({}, OPTIONS)
+  local pages = ctx.phasePages({}, STANDARD)
   local M = { offlineEdit = true }
 
   function M.build(at)
     if pages.build(at) then return end
-    local options, controls = at.options.load(OPTIONS), at.controls
+    local options, controls = at.options.load(STANDARD), at.controls
     local children, x, y, w = at.children, at.x, at.y, at.w
     controls.appendSectionHeader(children, x, y, w, "@i18n(app.pages.settings_dashboard_settings.urban_page_look)@", true, function() end)
     y = y + controls.SECTION_H
@@ -59,16 +54,16 @@ return function(ctx)
     for i = 1, #RINGS do
       local ring = RINGS[i]
       y = y + controls.appendNumberField(children, x, y, w, ring.label, { min = ring.min, max = ring.max, step = ring.step, suffix = ring.suffix,
-        get = function() return tonumber(options[ring.key]) or OPTIONS[ring.key] end,
+        get = function() return Options.ring(options, i) end,
         set = function(value) options[ring.key] = value end })
     end
   end
 
   function M.onSave(at)
     if pages.save() then return true end
-    local options = at.options.load(OPTIONS)
+    local options = at.options.load(STANDARD)
     local values = { look = look(options) }
-    for i = 1, #RINGS do values[RINGS[i].key] = tonumber(options[RINGS[i].key]) or OPTIONS[RINGS[i].key] end
+    for i = 1, #RINGS do values[RINGS[i].key] = Options.ring(options, i) end
     return at.options.save(values)
   end
 

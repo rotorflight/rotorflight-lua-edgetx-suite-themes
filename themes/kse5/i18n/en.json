@@ -1,7 +1,7 @@
 {
   "amps": "AMPS",
   "bec": "BEC OUTPUT",
-  "blocked": "BLOCKED",
+  "blocked": "BLOCKED: %d",
   "cell": "CELL VOLT",
   "current_max": "Current: ring full at",
   "flights": "%s FLIGHTS",

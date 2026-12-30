@@ -14,10 +14,24 @@ local BIG = LCD_W >= 800
 local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, thick = 13, air = 8, corner = 6, bar = 4, frame = 2, ringW = 130, ringH = 130,
   fullW = 620, fullH = 330 }
   or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, thick = 7, air = 3, corner = 4, bar = 3, frame = 1, ringW = 84, ringH = 84,
-  fullW = 400, fullH = 196 }
+  fullW = 440, fullH = 196 }
 
 local function label(nodes, x, y, w, text, color, font, align)
   nodes[#nodes + 1] = { type = "label", x = x, y = y, w = w, text = text, color = color, font = font, align = align }
+end
+
+--- `text` as far as it finds room, with an ellipsis where something had to go.
+local function cut(text, room, font)
+  if lcd.sizeText(text, font) <= room then return text end
+  for last = #text - 1, 1, -1 do
+    -- Not within a letter of more than one byte.
+    local after = string.byte(text, last + 1)
+    if after < 128 or after >= 192 then
+      local short = string.sub(text, 1, last) .. "..."
+      if lcd.sizeText(short, font) <= room then return short end
+    end
+  end
+  return ""
 end
 
 local function line(nodes, color, thickness, ...)
@@ -60,6 +74,28 @@ local function bars(nodes, look, x, y, w, h, rising, lit, color)
   end
 end
 
+--- `text()` in the largest of `fonts` it finds room in, and cut in the smallest. A label has one font, so there is one for each,
+--- and one of them speaks.
+local function fitted(nodes, x, foot, w, text, color, fonts, align)
+  local seen, said, use = nil, "", 1
+  local function choose()
+    local now = text()
+    if now ~= seen then
+      seen, use = now, 1
+      while use < #fonts and lcd.sizeText(now, fonts[use]) > w do use = use + 1 end
+      said = cut(now, w, fonts[use])
+    end
+    return said
+  end
+  for i = 1, #fonts do
+    local _, h = lcd.sizeText("8", fonts[i])
+    label(nodes, x, foot - h, w, function()
+      local now = choose()
+      return use == i and now or ""
+    end, color, fonts[i], align)
+  end
+end
+
 local function header(nodes, v, look, x, y, w, action)
   local h, small, margin = M.head, SMLSIZE, M.margin
   area(nodes, x, y, w, h, look.head)
@@ -93,7 +129,7 @@ local function header(nodes, v, look, x, y, w, action)
   local timeW = lcd.sizeText("00:00 h", MIDSIZE)
   local timeX = x + floor((w - timeW) / 2)
   label(nodes, timeX, y + floor((h - M.value) / 2), timeW, function() return v.time end, look.text, MIDSIZE, CENTER)
-  label(nodes, left, textY, timeX - left - 4, function() return v.name end, look.text, BOLD, LEFT)
+  fitted(nodes, left, textY + M.bold, timeX - left - 4, function() return v.name end, look.text, { BOLD, SMLSIZE }, LEFT)
   label(nodes, timeX + timeW, smallY, lx - margin - timeX - timeW, function() return v.profiles end, look.title, small, RIGHT)
 end
 
@@ -131,26 +167,6 @@ local function gauge(nodes, v, look, i, x, y, w, h, own)
   label(nodes, middle - radius, ty, 2 * radius, function() return at.text end, look.text, font, CENTER)
   label(nodes, middle - radius, ty + high - floor(unitH * 0.2), 2 * radius, function() return at.unit end, look.title, unitFont, CENTER)
   label(nodes, x + 2, y + h - M.small - 2, w - 4, function() return at.foot end, look.title, SMLSIZE, CENTER)
-end
-
---- `text()` in the largest of `fonts` it finds room in. A label has one font, so there is one for each, and one of them speaks.
-local function fitted(nodes, x, foot, w, text, color, fonts, align)
-  local seen, use = nil, 1
-  local function choose()
-    local now = text()
-    if now ~= seen then
-      seen, use = now, 1
-      while use < #fonts and lcd.sizeText(now, fonts[use]) > w do use = use + 1 end
-    end
-    return now
-  end
-  for i = 1, #fonts do
-    local _, h = lcd.sizeText("8", fonts[i])
-    label(nodes, x, foot - h, w, function()
-      local now = choose()
-      return use == i and now or ""
-    end, color, fonts[i], align)
-  end
 end
 
 local function tile(nodes, v, look, i, x, y, w, h)
@@ -216,10 +232,13 @@ local function short(nodes, v, look, x, y, w, h)
     local tw, th = lcd.sizeText("100 %", fonts[i])
     if tw + 4 <= w and th + 6 <= h or i == #fonts then font, high = fonts[i], th end
   end
-  local function color() return at.level == 2 and look.error or at.level == 1 and look.warning or look.ok end
-  label(nodes, x, y + floor((h - 6 - high) / 2), w, function() return at.text .. " " .. at.unit end, look.text, font, CENTER)
+  -- As at a ring's title, a warning fills the ground: the bar has no length left where it matters most.
+  area(nodes, x, y, w, h - 8, function() return at.level == 2 and look.error or at.level == 1 and look.warning or look.page end)
+  label(nodes, x, y + floor((h - 6 - high) / 2), w, function() return at.text .. " " .. at.unit end, function()
+    return at.level == 2 and look.onError or at.level == 1 and look.onWarning or look.text
+  end, font, CENTER)
   area(nodes, x + 2, y + h - 6, w - 4, 4, look.track)
-  nodes[#nodes + 1] = { type = "rectangle", x = x + 2, y = y + h - 6, w = w - 4, h = 4, filled = true, color = color,
+  nodes[#nodes + 1] = { type = "rectangle", x = x + 2, y = y + h - 6, w = w - 4, h = 4, filled = true, color = look.ok,
     size = function() return floor((w - 4) * at.angle / 360), 4 end }
 end
 
