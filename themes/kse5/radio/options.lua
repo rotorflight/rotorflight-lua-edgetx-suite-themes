@@ -2,8 +2,9 @@
 -- stored value through `ring`, so they never take it for two different things.
 local Options = {}
 
--- `look` names an entry of looks.lua. The ring of the current takes the ESC's limit where the suite has one on file.
-Options.STANDARD = { look = "dark", rpm_max = 3000, current_max = 150, temp_max = 100 }
+-- `look` names an entry of looks.lua, `voltage` is "cell" or "pack". The ring of the current takes the ESC's limit where the suite
+-- has one on file.
+Options.STANDARD = { look = "dark", voltage = "cell", rpm_max = 3000, current_max = 150, temp_max = 100 }
 
 Options.RINGS = {
   { key = "rpm_max", label = "@i18n(theme.rpm_max)@", min = 500, max = 6000, step = 50, suffix = " rpm" },
@@ -17,6 +18,11 @@ function Options.ring(options, at)
   local value = tonumber(options and options[ring.key]) or Options.STANDARD[ring.key]
   value = math.max(ring.min, math.min(ring.max, value))
   return ring.min + math.floor((value - ring.min) / ring.step + 0.5) * ring.step
+end
+
+--- Whether the tile of the voltage shows that of the pack divided by its cells, or that of the pack.
+function Options.voltage(options)
+  return options and options.voltage == "pack" and "pack" or "cell"
 end
 
 return Options

@@ -29,8 +29,8 @@ flight, and has no colour themes. This one keeps the original's one screen for t
 
 | Screen | Readings |
 | --- | --- |
-| Before and in the flight | rings: battery with its profile, cells and pack voltage; headspeed, current and ESC temperature, once armed each with its highest value since then; tiles: governor, BEC voltage, voltage per cell, capacity used in mAh; at the top the model's name, the flight time, the PID and the rate profile, the link, the transmitter's battery; below the picture the number of flights |
-| After the flight | rings: lowest battery level with the highest pack voltage; highest headspeed with the lowest, highest current with the highest power, highest and lowest ESC temperature; tiles: lowest link quality, BEC voltage and pack voltage, capacity used; flight time |
+| Before and in the flight | rings: battery with its profile, cells and pack voltage; headspeed, current and ESC temperature, once armed each with its highest value since then; tiles: governor, BEC voltage, voltage per cell or of the pack, capacity used in mAh; at the top the model's name, the flight time, the PID and the rate profile, the link, the transmitter's battery; below the picture the number of flights |
+| After the flight | rings: lowest battery level with the highest pack voltage; highest headspeed with the lowest, highest current with the highest power, highest and lowest ESC temperature; tiles: lowest link quality, BEC voltage and voltage per cell or of the pack, capacity used; flight time |
 
 - **Warnings:** the title of a ring stands on a filled strip when something is wrong, and the ring changes its colour. The battery's does it
   in two steps, at the levels set for all themes under *Settings* → *Dashboard* → *Theme*, the ESC temperature's at those of its announcement
@@ -41,8 +41,8 @@ flight, and has no colour themes. This one keeps the original's one screen for t
 - **Before the flight,** as soon as the arm state has been read, the governor's tile says *DISARMED*, or *BLOCKED* with the number of reasons that block arming and the first of them.
 - **After the flight,** once the link to the helicopter is gone, *DISCONNECTED* stands at the top of the whole screen and the figures of the flight stay. After an arming without a flight the
   screen from before it comes back. The capacity used is the highest count of this flight; after a second flight with the same pack the first one can be in it.
-- The voltage of a cell is that of the pack divided by the number of its cells. While that number is only estimated or, before the flight, not certain, dashes stand there.
-  After the flight the voltage is that of the whole pack.
+- **No cell is measured:** *V/CELL* is the voltage of the pack divided by the number of its cells. Where that number is only estimated or in doubt, the voltage of
+  the pack stands there. After the flight *MIN V/CELL* goes by the number the flight was flown with, if that stood all the time, else *MIN PACK VOLT*.
 - A reading whose sensor is silent shows dashes and an empty ring.
 
 ### In full screen
@@ -64,6 +64,7 @@ They are at *System* → *Settings* → *Dashboard* → *Settings* → *KSE5*, o
 | Setting | Range | Default | What it does |
 | --- | --- | --- | --- |
 | Colour scheme | As the suite, or one of Kyle Stacy's 22: Dark, Light, Arctic Blue, Midnight Violet, Orange, Red, Blue, Pink, Green, Purple, Reef, Royal, Ember, Graphite, Glacier, Sunset, Synthwave, Gulf, Voltage, Titanium Ember, Aurora, Desert Night | Dark | *As the suite* is a light or a dark look close to the suite's colours, whichever is chosen under *Settings* → *General* → *Appearance*. |
+| Voltage | Per cell, Whole pack | Per cell | What the tile of the voltage shows, in and after the flight. |
 | Headspeed: ring full at | 500 to 6000 rpm | 3000 rpm | Where the ring is closed. The figure goes on above it. |
 | Current: ring full at | 10 to 500 A | 150 A | The same, where the suite has no current limit of the ESC on file; with one the ring is full at that limit. |
 | ESC temperature: ring full at | 40 to 150 °C | 100 °C | The same. |
@@ -100,8 +101,8 @@ OMPHOBBY models without Rotorflight are not supported by the suite.
 - **It reads the sensors by the names Rotorflight gives them:** `Hspd`, `Curr`, `Gov`, `Vbec`, `Capa`. A helicopter that sends them under other
   names shows dashes there. The capacity used is the figure of the suite, so that of *SmartFuel* where it works.
 - The suite keeps the last pack voltage and link of the helicopter before. They can stand for one that sends neither.
-- A lowest pack voltage of six tenths of the highest one or less is left out: it is taken for a pack that came off or gave out. The voltage of one that
-  gave out above that stands there: one that was nearly empty before, or one the suite knew by its falling voltage without a current.
+- A lowest voltage of 2 V per cell or less, or of six tenths of the highest, is left out: it is taken for a pack that came off or gave out. The voltage of one that
+  gave out above that stands there.
 - When the link is lost in flight, the suite's waiting screen takes the place of the theme until it is connected again. An open quick menu stays.
 - Without a picture of the model the suite's logo stands there, all in white where its blue cannot be read on the ground.
 - A smaller widget shows the rings alone, as many as find room, and a very small one the battery as a figure over a bar.

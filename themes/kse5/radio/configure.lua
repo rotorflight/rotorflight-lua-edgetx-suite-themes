@@ -30,6 +30,11 @@ local LOOKS = {
   { value = "desert_night", label = "@i18n(theme.look_desert_night)@" },
 }
 
+local VOLTAGES = {
+  { value = "cell", label = "@i18n(theme.voltage_cell)@" },
+  { value = "pack", label = "@i18n(theme.voltage_pack)@" },
+}
+
 local function look(options)
   for i = 1, #LOOKS do
     if LOOKS[i].value == options.look then return options.look end
@@ -49,6 +54,8 @@ return function(ctx)
     y = y + controls.SECTION_H
     y = y + controls.appendComboSelect(children, x, y, w, "@i18n(app.pages.settings_dashboard_settings.urban_scheme)@", LOOKS, look(options),
       function(value) options.look = value end)
+    y = y + controls.appendComboSelect(children, x, y, w, "@i18n(widgets.dashboard.fields.voltage)@", VOLTAGES, Options.voltage(options),
+      function(value) options.voltage = value end)
     controls.appendSectionHeader(children, x, y, w, "@i18n(theme.rings)@", true, function() end)
     y = y + controls.SECTION_H
     for i = 1, #RINGS do
@@ -62,7 +69,7 @@ return function(ctx)
   function M.onSave(at)
     if pages.save() then return true end
     local options = at.options.load(STANDARD)
-    local values = { look = look(options) }
+    local values = { look = look(options), voltage = Options.voltage(options) }
     for i = 1, #RINGS do values[RINGS[i].key] = Options.ring(options, i) end
     return at.options.save(values)
   end

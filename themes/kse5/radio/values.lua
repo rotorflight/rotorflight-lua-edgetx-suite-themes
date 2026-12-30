@@ -73,10 +73,34 @@ local function packVoltage(state)
   return state.mainPowerLost ~= true and positive(state.voltage) or nil
 end
 
---- The number of cells, where it is known: one worked out from the voltage can be a cell too few.
-local function cellCount(state)
+-- What each widget knows of the cells, by its `state`: this file is loaded once and outlives the screens of a flight. The oldest of
+-- eight widgets gives way.
+local NOTES = {}
+
+local function noteOf(state)
+  for i = 1, #NOTES do
+    if NOTES[i].state == state then return NOTES[i] end
+  end
+  if #NOTES >= 8 then table.remove(NOTES, 1) end
+  NOTES[#NOTES + 1] = { state = state }
+  return NOTES[#NOTES]
+end
+
+--- The number of cells, where it is known: one worked out from the voltage can be a cell too few. The suite takes its doubt about a
+--- count back with the arming, without knowing more; here it stays until the ground says otherwise.
+local function cellCount(state, note)
+  if state.cellsUnclear == true then note.doubt = true elseif state.armed ~= true then note.doubt = false end
   local cells = tonumber(state.batteryCellCount) or 0
-  return cells > 0 and state.cellsUnclear ~= true and state.batteryCellSource ~= "voltage" and cells or nil
+  return cells > 0 and not note.doubt and state.batteryCellSource ~= "voltage" and cells or nil
+end
+
+--- Notes the count a flight is flown with beside its record, which is still the same table after the landing. A count that was not
+--- known all the time, or changed, is none.
+local function noteCells(state, note, cells)
+  local record = state.armed == true and state.flight and state.flight.armed == true and state.flight.current
+  if not record then return end
+  if note.record ~= record then note.record, note.cells = record, cells or false
+  elseif note.cells ~= cells then note.cells = false end
 end
 
 local function heat(v, celsius)
@@ -105,7 +129,7 @@ local function battery(v, state, derived)
   if not volts and not lost and state.governorMode == 4 then volts = positive(read(state.bec_voltage, derived.Vbec)) end
   local level = lost and 2 or fuel and fuelLevel(state, fuel) or 0
   if level == 0 and state.packNotFull == true and state.armed ~= true then level = 1 end
-  local foot = pack(positive(state.batteryProfile), cellCount(state), volts)
+  local foot = pack(positive(state.batteryProfile), v.cells, volts)
   if fuel or not volts then
     ring(v.ring[1], "@i18n(widgets.dashboard.battery)@", fuel, fuel and whole(fuel), "%", 100, foot, level)
   else
@@ -151,9 +175,18 @@ local function volts(value, digits)
   return value and format(digits == 2 and "%.2f V" or "%.1f V", value) or nil
 end
 
+--- The voltage as the pilot has chosen it: of the pack, or that divided by its cells, which is no measurement of one. Where their
+--- number is not known it is the pack's.
+local function voltageTile(v, options, cellTitle, packTitle, voltage, cells)
+  if options.voltage == "cell" and voltage and cells then tile(v.tile[3], cellTitle, volts(voltage / cells, 2))
+  else tile(v.tile[3], options.voltage == "cell" and not voltage and cellTitle or packTitle, volts(voltage)) end
+end
+
 --- Before and in the flight: what is now, and under the rings the highest of this flight.
 local function live(v, state, derived, options)
   local record = state.armed == true and state.flight and state.flight.current or {}
+  v.cells = cellCount(state, v.note)
+  noteCells(state, v.note, v.cells)
   battery(v, state, derived)
 
   local rpm = read(state.rpm, derived.Hspd)
@@ -171,8 +204,7 @@ local function live(v, state, derived, options)
 
   governor(v, state, derived)
   tile(v.tile[2], "@i18n(theme.bec)@", volts(positive(read(state.bec_voltage, derived.Vbec))))
-  local cells, voltage = cellCount(state), packVoltage(state)
-  tile(v.tile[3], "@i18n(theme.cell)@", cells and voltage and volts(voltage / cells, 2) or nil)
+  voltageTile(v, options, "@i18n(widgets.dashboard.cell_voltage)@", "@i18n(theme.pack)@", packVoltage(state), v.cells)
   local used = read(state.consumedMah, derived.Capa)
   tile(v.tile[4], "@i18n(theme.used)@", used and whole(used))
   v.time = clock(state.flightSeconds)
@@ -181,11 +213,11 @@ end
 --- After the flight: the same places with what the flight reached, out of its record, which stands still.
 local function landed(v, state, _, options)
   local record = state.flight and state.flight.last or {}
-  -- The record takes the last volts of a pack that came off or gave out for its lowest. The suite calls the main power lost at 2 V a
-  -- cell; six tenths of the highest is above that for each pack that had 3.4 V a cell, and a cell from 4.2 V is at 2.5 V there. The voltage
-  -- stands for the whole pack, since the number of cells kept with the flight can be another pack's or a guess.
   local lowest, highest = positive(record.minVoltage), positive(record.maxVoltage)
-  if lowest and lowest <= (highest or 0) * 0.6 then lowest = nil end
+  local cells = v.note.record == record and v.note.cells or nil
+  -- The record takes the last volts of a pack that came off or gave out for its lowest. The suite calls the main power lost at 2 V a
+  -- cell. Without their number six tenths of the highest is the limit: a cell from 4.2 V is at 2.5 V there.
+  if lowest and (lowest <= (highest or 0) * 0.6 or cells and lowest / cells <= 2) then lowest = nil end
   local foot = highest and most(format("%.1fV", highest)) or nil
   local fuel, alone = record.minFuel and floor(record.minFuel + 0.5), lowest or state.governorMode == 4 and positive(record.minBecVoltage) or nil
   if fuel or not alone then
@@ -205,7 +237,7 @@ local function landed(v, state, _, options)
 
   tile(v.tile[1], "@i18n(widgets.dashboard.fields.min_link_title)@", record.minLq and whole(record.minLq) .. " %")
   tile(v.tile[2], "@i18n(theme.min_bec)@", volts(positive(record.minBecVoltage)))
-  tile(v.tile[3], "@i18n(theme.min_pack)@", volts(lowest))
+  voltageTile(v, options, "@i18n(widgets.dashboard.fields.min_cell_title)@", "@i18n(theme.min_pack)@", lowest, cells)
   tile(v.tile[4], "@i18n(theme.used)@", record.maxConsumedMah and whole(record.maxConsumedMah))
   v.time = clock(state.lastFlightSeconds)
 end
@@ -233,7 +265,8 @@ end
 function Values.update(phase, state, v)
   local derived, options = state.derived or {}, v.options
   if not options then
-    options = { rpm = Options.ring(state.themeConfig, 1), temp = Options.ring(state.themeConfig, 3) }
+    options = { rpm = Options.ring(state.themeConfig, 1), temp = Options.ring(state.themeConfig, 3), voltage = Options.voltage(state.themeConfig) }
+    v.note = noteOf(state)
     v.options = options
   end
   options.current = positive(state.escCurrentLimit) or Options.ring(state.themeConfig, 2)
