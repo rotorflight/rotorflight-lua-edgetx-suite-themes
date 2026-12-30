@@ -16,7 +16,7 @@ local BIG = LCD_W >= 800
 local M = BIG and { margin = 13, gap = 10, head = 52, small = 23, value = 42, bold = 27, cap = 31, thick = 13, air = 8, corner = 6, bar = 4, edge = 3,
   frame = 2, rings = 202, low = 106, ringW = 138, ringH = 148, fullW = 620, fullH = 350 }
   or { margin = 7, gap = 5, head = 30, small = 17, value = 29, bold = 20, cap = 23, thick = 7, air = 2, corner = 4, bar = 3, edge = 2,
-  frame = 1, rings = 133, low = 73, ringW = 100, ringH = 96, fullW = 440, fullH = 216 }
+  frame = 1, rings = 133, low = 73, ringW = 100, ringH = 95, fullW = 440, fullH = 216 }
 
 local function label(nodes, x, y, w, text, color, font, align)
   nodes[#nodes + 1] = { type = "label", x = x, y = y, w = w, text = text, color = color, font = font, align = align }
