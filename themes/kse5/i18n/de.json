@@ -1,5 +1,5 @@
 {
-  "amps": "AMPERE",
+  "amps": "A",
   "bec": "BEC",
   "blocked": "GESPERRT: %d",
   "current_max": "Strom: Ring voll bei",

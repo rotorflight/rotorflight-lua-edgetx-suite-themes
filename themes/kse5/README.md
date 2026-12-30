@@ -45,7 +45,7 @@ flight, and has no colour themes. This one keeps the original's one screen for t
   the pack stands there. After the flight *MIN V/CELL* goes by the number the flight was flown with, if the theme saw it stand from the
   ground to the landing without a gap of more than three seconds, else *MIN PACK VOLT*.
 - **A helicopter that reports a wrong number of cells** can still get a wrong voltage per cell here: in a second flight with the same pack and after it, when the link
-  or the number was gone for a moment between the two flights. *Whole pack* in the settings does without that number.
+  dropped or the reported number changed or was gone for a moment between the two flights. *Whole pack* in the settings does without that number.
 - A reading whose sensor is silent shows dashes and an empty ring.
 
 ### In full screen
