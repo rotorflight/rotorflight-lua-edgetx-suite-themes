@@ -164,14 +164,16 @@ OWN_KEY_RE = re.compile(r"^[a-z0-9_]{1,48}$")
 OWN_TEXT_LIMIT = 200
 # Without the space flag of string.format: "100% full" is a text, and nobody writes "% d".
 FORMAT_RE = re.compile(r"%(?:%|[-+#0]*\d*(?:\.\d*)?[aAcdeEfgGioqsuxX])")
-# What version 1 of the contract puts on `suite`. The drawing context has more names than a list here
+# What the contract puts on `suite`, in any version. The drawing context has more names than a list here
 # should repeat, so of those only the one that is planned and not there yet is refused.
 SUITE_FIELDS = {
-    "edgetx": {"contract", "path", "dir", "load", "logo"},
+    "edgetx": {"contract", "path", "dir", "load", "logo", "log"},
     "ethos": {"contract", "path", "dir", "load", "run", "image", "logo", "state", "getSensor", "getSensorStats",
               "getLanding", "getPreference", "savePreference", "themeColors", "resolveThemeColor", "resolveFont",
               "isFullScreen", "drawArc", "drawBoxBackground", "standardHeaderLayout", "standardHeaderBoxes"},
 }
+# Those that came after version 1, with the version that brought them. A suite of an earlier one does not have them.
+SUITE_SINCE = {"edgetx": {"log": 2}, "ethos": {}}
 SUITE_USE_RE = re.compile(r"(?<![\w.:])suite\s*\.\s*(\w+)")
 # `suite` keeps its name and is not handed on, so that every use of it can be seen.
 SUITE_TAKEN_RE = re.compile(r"(?<![\w.:])local\s+suite\s*=\s*\.\.\.")
@@ -926,7 +928,7 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                     bad(f"needs version {contract} of the theme contract, the suite keeps {suite_contract(suite_root, suite) or 'none'}")
         size = count = 0
         keys_used = []
-        state_used = {}
+        state_used, suite_used = {}, {}
         largest = max((tuple(map(int, r.split("x"))) for r in res), default=None)
         for base, dirs, files in os.walk(radio):
             dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(base, d))]
@@ -986,8 +988,10 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                             state_used.setdefault(used, rel)
                         for msg in load_problems(code, radio):
                             bad(f"{rel}: {msg}")
-                        for used in sorted(set(SUITE_USE_RE.findall(bare)) - SUITE_FIELDS[suite]):
-                            bad(f"{rel}: the theme contract has no `suite.{used}`")
+                        for used in sorted(set(SUITE_USE_RE.findall(bare))):
+                            suite_used.setdefault(used, rel)
+                            if used not in SUITE_FIELDS[suite]:
+                                bad(f"{rel}: the theme contract has no `suite.{used}`")
                         if suite_handed_on(bare, SUITE_TAKEN_RE if suite == "edgetx" else ETHOS_TAKEN_RE):
                             bad(f"{rel} hands `suite` on or renames it; write `suite.<name>` where it is needed")
                         for used in sorted(set(LATER_RE.findall(bare))):
@@ -1005,6 +1009,11 @@ def check_theme(folder, suite, luac, base_ref, repo_root, problems, suite_root=N
                         for line, msg in (global_problems(r.stdout, bool(SUITE_TAKEN_RE.search(without_strings(code))))
                                           if suite == "edgetx" else global_problems_ethos(r.stdout, rel[len("radio/"):], bool(ETHOS_TAKEN_RE.search(without_strings(code))))):
                             bad(f"{rel}:{line} {msg}")
+        # A theme that asks for `suite.contract` anywhere is let through; whether it asks before each use is for the review.
+        for used, since in SUITE_SINCE[suite].items() if "contract" not in suite_used else ():
+            if used in suite_used and type(m.get("contract")) is int and m["contract"] < since:
+                bad(f"{suite_used[used]}: `suite.{used}` is there from version {since} of the theme contract on, the theme names {m['contract']}; "
+                    "name that version, or ask `suite.contract` first")
         if state_used and suite_root:
             for msg in state_problems(state_used, suite, suite_root):
                 bad(msg)
@@ -1196,7 +1205,7 @@ def make_fixture(root, tid="sample"):
                     "local function named(k, v) for i = 1, 2 do v = math[k or \"floor\"](v) end return math[k or \"floor\"](v) end\n"
                     "local function any(v) return math[key](v), math[\"m\" .. v], math[({ v })[1]] end\n"
                     "assert(suite.load(\"colours.lua\"), \"suite.load failed\")\n"
-                    "local logo = suite.logo(\"dark\")\n"
+                    "local logo = suite.logo(\"dark\")\nif suite.contract >= 2 then suite.log(\"debug\", \"later than version 1\") end\n"
                     "local info = { suite = \"Rotorflight\", { 1, suite = 2 }; suite = 3 }\ninfo.suite = info[\"suite\"]\n"
                     "local function r(state) return state.voltage end\n"
                     "floor = math.max\nnow = now + math.min(floor(1, 2), math.pi)\n"
@@ -1248,8 +1257,8 @@ def self_test(own_suite):
         with open(p, "w") as f:
             json.dump(m, f)
 
-    def edit_init(t, old, new):
-        p = os.path.join(t, "radio", "init.lua")
+    def edit_init(t, old, new, name="init.lua"):
+        p = os.path.join(t, "radio", name)
         with open(p) as f:
             s = f.read()
         assert old in s
@@ -1299,6 +1308,8 @@ def self_test(own_suite):
             'local l = _ENV.load\n'), "the global table"),
         "a name the contract does not have": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             'suite.read("pid", print)\n'), "has no `suite.read`"),
+        "a name of a later contract than the theme's": (lambda t: [edit_init(t, "suite.contract >= 2", "w > 2", f) for f in ("preflight.lua", "postflight.lua")],
+            "`suite.log` is there from version 2 of the theme contract on"),
         "a context name of a later contract": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
             'local function p(ctx) ctx.saveOptions({}) end\n'), "has no `ctx.saveOptions`"),
         "own text not in English": (lambda t: open(os.path.join(t, "radio", "preflight.lua"), "a").write(
