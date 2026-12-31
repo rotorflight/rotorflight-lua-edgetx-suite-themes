@@ -156,12 +156,13 @@ if page then
     contract.refresh({})
     form = H.permissive({
       addLine = function() return H.permissive({}) end,
+      addExpansionPanel = function() return H.permissive({}) end,
       addNumberField = function(_, _, low, high, get, set) set(math.min(math.max(get(), low), high)) return H.permissive({}) end,
       addChoiceField = function(_, _, _, get, set) set(get()) return H.permissive({}) end,
       addBooleanField = function(_, _, get, set) set(not get()) return H.permissive({}) end,
     })
     local context = requireModule("widgets/dashboard/context.lua")
-    local module = assert(loadfile(USER .. "configure.lua"))(contract.create(manifest.contract, context, "user/under-test", USER:sub(1, -2), true))
+    local module = assert(loadfile(USER .. "configure.lua"))(contract.create(context, "user/under-test", USER:sub(1, -2), true))
     module.configure()
     if module.write then module.write() end
   end)
