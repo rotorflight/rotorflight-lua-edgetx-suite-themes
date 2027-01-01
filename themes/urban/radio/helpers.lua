@@ -482,32 +482,38 @@ function M.scaledField(state, key, places)
   end)
 end
 
-local function wholeCells(c)
-  return math.max(1, math.min(14, math.floor(c + 0.5)))
+-- A reported count as a whole number, nil without one. The flight controller takes up to 24 cells, so it is not clamped.
+local function counted(c)
+  c = tonumber(c)
+  if c == nil or c <= 0 then return nil end
+  return math.max(1, math.floor(c + 0.5))
 end
 
--- The cell count the battery figures are stated in: the flight controller's own where the
--- runtime has read it, otherwise derived from the theme's configured full-pack voltage. The
--- same rule the shipped themes' estimateCellCount applies, clamped to 1..14.
+-- The cell count a label names, the one in the battery's picture above all: what the
+-- runtime has read or estimated, otherwise a guess from the theme's configured full-pack voltage. The guess is
+-- the one the shipped themes' estimateCellCount makes, clamped to 1..14.
 function M.cells(state)
-  local c = tonumber(state and state.batteryCellCount)
-  if c == nil or c <= 0 then
-    local cfg = state and state.themeConfig or nil
-    c = (tonumber(cfg and cfg.v_max) or 25.2) / 4.2
-  end
-  return wholeCells(c)
+  local count = counted(state and state.batteryCellCount)
+  if count ~= nil then return count end
+  local cfg = state and state.themeConfig or nil
+  return math.max(1, math.min(14, math.floor((tonumber(cfg and cfg.v_max) or 25.2) / 4.2 + 0.5)))
+end
+
+-- The cell count a live figure per cell is divided by, nil while the suite has none or only the one it works out from the pack
+-- voltage, which is right for a charged pack alone: 6S at 3.90 V per cell comes out as 5S.
+function M.knownCells(state)
+  if state == nil or state.batteryCellSource == "voltage" then return nil end
+  return counted(state.batteryCellCount)
 end
 
 -- The cell count of the pack the flight that ended was flown on: the count the suite takes at the
 -- disarm together with the landing voltage (`state.lastFlightEndingCells`), or nil while it holds none -- in flight,
 -- since the arm clears it, and after a landing on a pack that read 0 V. A figure of the ended
--- flight's record is divided by this count rather than by M.cells: the live count follows whatever
--- pack is plugged in after the landing. Rounded and capped as M.cells is, so a label and a
+-- flight's record is divided by this count and by no other, so there is none without it: the live count follows whatever
+-- pack is plugged in after the landing. Rounded as M.cells is, so a label and a
 -- gauge never disagree about the same count.
 function M.flownCells(state)
-  local c = tonumber(state and state.lastFlightEndingCells)
-  if c == nil or c <= 0 then return nil end
-  return wholeCells(c)
+  return counted(state and state.lastFlightEndingCells)
 end
 
 function M.decimals(value, places)

@@ -128,14 +128,10 @@ R.SOURCES = {
   { id = "cell_voltage", label = "@i18n(theme.cell_voltage)@", unit = "V", sample = "4.20",
     minKey = "minVoltage", maxKey = "maxVoltage", places = 2, perCell = true,
     make = function(state)
-      -- The cell count is a term of the render key, so it is a constant of this build. UD.cells
-      -- answers a count even when the suite has none (from the configured full-pack voltage), so
-      -- whether the count is KNOWN is read live: a pack voltage divided by a guessed count is not a
-      -- cell voltage, and the row shows "-" until the suite has a count.
-      local cells = UD.cells(state)
+      -- "-" until the suite has a count that is not a guess.
       return UD.scaledGetter(function()
-        local v, known = state.voltage, state.batteryCellCount
-        if type(v) ~= "number" or v <= 0 or type(known) ~= "number" or known <= 0 then return nil end
+        local v, cells = state.voltage, UD.knownCells(state)
+        if type(v) ~= "number" or v <= 0 or cells == nil then return nil end
         return v / cells
       end, 2)
     end,
@@ -146,8 +142,7 @@ R.SOURCES = {
         -- no longer a measurement of the main pack at all.
         if state.mainPowerLost == true then return C.crit end
         -- No cell count, no cell voltage to judge: the row shows "-" and is not coloured.
-        local known = num(state.batteryCellCount)
-        if known == nil or known <= 0 then return C.text end
+        if UD.knownCells(state) == nil then return C.text end
         local v = num(state.voltage)
         local cfg = state.themeConfig
         local vMin = cfg and num(cfg.v_min) or nil
@@ -192,7 +187,8 @@ R.SOURCES = {
   convertedMake({ id = "altitude", label = "@i18n(theme.altitude)@", unit = "m", sample = "888.8", altitude = true,
     maxKey = "maxAltitude", places = 1 }, decimalGetter("altitude", 1),
     function(state) return UD.field(state, "altitude") end),
-  { id = "link", label = "@i18n(app.pages.logs.tpl_link)@", unit = "%", sample = "888", make = intGetter("lq"),
+  { id = "link", label = "@i18n(app.pages.logs.tpl_link)@", unit = "%", sample = "888",
+    make = function(state) return UD.getter(function() return UD.link.quality(state) end, UD.integer) end,
     minKey = "minLq", maxKey = "maxLq", places = 0 },
 
   -- The readings below are the suite's DERIVED ones. Each names the source it needs.

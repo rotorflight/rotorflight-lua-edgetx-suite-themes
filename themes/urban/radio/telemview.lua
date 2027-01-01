@@ -44,31 +44,42 @@ local function tileSources(state)
 end
 
 -- "<least> .. <most>" of the flight record, a side the record does not keep as `-`, formatted once per change of either side: the
--- flight in progress where it has taken a value, the flight that ended otherwise. `cells` divides a pack reading down to a cell: the
--- live count for the flight in progress, and for the flight that ended the count of the pack it was flown on where the suite took
--- one (UD.flownCells), since a pack plugged in after the landing changes the live count.
+-- flight in progress where it has taken a value, the flight that ended otherwise. A reading per cell is divided by
+-- the suite's count for the flight in progress, and for the flight that ended by the count of the pack it was flown on
+-- (UD.flownCells), since a pack plugged in after the landing changes the live one; without its count a side is `-`.
 local NONE = {}
-local function rangeGetter(state, def, cells)
+local function rangeGetter(state, def)
   local minKey, maxKey = def.minKey, def.maxKey
   local k, offset = Layout.conversion(def)
   local fmt = "%." .. tostring(k and 0 or def.places or 0) .. "f"
-  local lastLo, lastHi, lastFlown, text = UD.UNSET, UD.UNSET, nil, nil
-  local function side(value, flown)
-    if type(value) ~= "number" then return "-" end
-    if cells then value = value / (flown or cells) end
+  local lastLo, lastHi, lastByLo, lastByHi, text = UD.UNSET, UD.UNSET, nil, nil, nil
+  -- What a side per cell is divided by, nil without the count it takes.
+  local function divisor(ended)
+    if ended then return UD.flownCells(state) end
+    return UD.knownCells(state)
+  end
+  local function side(value, by)
+    if type(value) ~= "number" or by == nil then return "-" end
+    if def.perCell then value = value / by end
     if k then value = value * k + offset end
     return string.format(fmt, value)
   end
   return function()
     local flight = state.flight or NONE
     local now, ended = flight.current or NONE, flight.last or NONE
-    local lo, hi, flown = minKey and now[minKey], maxKey and now[maxKey], cells and UD.flownCells(state)
+    local lo, hi = minKey and now[minKey], maxKey and now[maxKey]
     local loEnded, hiEnded = lo == nil, hi == nil
     if loEnded then lo = ended[minKey] end
     if hiEnded then hi = ended[maxKey] end
-    if lo == lastLo and hi == lastHi and flown == lastFlown then return text end
-    lastLo, lastHi, lastFlown = lo, hi, flown
-    text = side(lo, loEnded and flown) .. " .. " .. side(hi, hiEnded and flown)
+    local byLo, byHi = 1, 1
+    if def.perCell then
+      byLo = divisor(loEnded)
+      byHi = byLo
+      if hiEnded ~= loEnded then byHi = divisor(hiEnded) end
+    end
+    if lo == lastLo and hi == lastHi and byLo == lastByLo and byHi == lastByHi then return text end
+    lastLo, lastHi, lastByLo, lastByHi = lo, hi, byLo, byHi
+    text = side(lo, byLo) .. " .. " .. side(hi, byHi)
     return text
   end
 end
@@ -100,7 +111,6 @@ end
 local function tileRows(state)
   local cfg = state.themeConfig or {}
   local tiles = {}
-  local cells = nil
   for i = 1, Layout.TILE_COUNT do
     local def = tile(cfg, i)
     if def and def.id ~= "none" then
@@ -108,16 +118,14 @@ local function tileRows(state)
       if def.rawRange then
         range = rawRangeGetter(state, def)
       elseif def.minKey or def.maxKey then
-        if def.perCell and cells == nil then cells = UD.cells(state) end
-        range = rangeGetter(state, def, def.perCell and cells or nil)
+        range = rangeGetter(state, def)
       end
       tiles[#tiles + 1] = {
         id = def.id,
         label = def.label,
         unit = Layout.unitOf(def),
         sample = def.sample,
-        -- The flight screens name the unit of a signal strength in this reading's place; a tile is a quality or nothing.
-        value = def.id == "link" and UD.getter(function() return UD.link.quality(state) end, UD.integer) or def.make(state),
+        value = def.make(state),
         color = def.color and def.color(state) or nil,
         range = range,
         rangeSample = def.perCell and "4.20 .. 4.20" or (def.sample .. " .. " .. def.sample),
@@ -222,14 +230,6 @@ end
 -- with view sources resolves them while this view is on top and at no other time.
 function M.sources(_, state)
   return tileSources(state or {})
-end
-
--- The cell count divides the cell tile's figure and its range, and it is fixed at build time, as
--- it is in the flight view; a pack with another count rebuilds the view. The range of the flight
--- that ended is the exception: it is divided by the count of the pack that flew
--- (rangeGetter), which is taken per frame and no key needs to carry.
-function M.renderKey(_, state)
-  return tostring(UD.cells(state or {}))
 end
 
 return M

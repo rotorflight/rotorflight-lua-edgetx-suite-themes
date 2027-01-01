@@ -62,7 +62,6 @@ function M.build(children, zone, state, ctx)
   local profile, capacity, known = figure("profile"), by.capacity.unit == "" and 0 or figure("capacity"), figure("cells")
   local packName = by.pack.value()
   if packName == "-" then packName = nil end
-  local cells = UD.cells(state)
   local f = K.rowFonts(g)
   local top = K.header(children, g, T.view_battery, function() ctx.action("closeView") end, packLine(g, f, profile, capacity, packName, known))
   local x, w = g.x + g.pad, g.w - 2 * g.pad
@@ -71,9 +70,9 @@ function M.build(children, zone, state, ctx)
   -- pack is gone: the figure is then no measurement of the pack at all.
   local function cellVoltage()
     if state.mainPowerLost == true then return nil end
-    local v = state.voltage
-    if type(v) ~= "number" or v <= 0 then return nil end
-    return v / cells
+    local v, known = state.voltage, UD.knownCells(state)
+    if type(v) ~= "number" or v <= 0 or known == nil then return nil end
+    return v / known
   end
 
   -- -------------------------------------------------------------------------
@@ -154,17 +153,18 @@ function M.build(children, zone, state, ctx)
   UD.label(children, x + thirdW, footY, w - 2 * thirdW, g.fontH,
     UD.getter(function()
       -- The flight in progress first, the flight that ended after it: the record's own rule. The
-      -- ended flight's minimum is divided by the count of the pack it was flown on where the suite
-      -- took one, not by the live count, which follows a pack plugged in after the landing.
+      -- ended flight's minimum is divided by the count of the pack it was flown on,
+      -- not by the live count, which follows a pack plugged in after the landing.
       local flight = state.flight
       if type(flight) ~= "table" then return nil end
       local v = type(flight.current) == "table" and flight.current.minVoltage or nil
-      local div = cells
+      local div
       if v == nil and type(flight.last) == "table" then
-        v = flight.last.minVoltage
-        div = UD.flownCells(state) or cells
+        v, div = flight.last.minVoltage, UD.flownCells(state)
+      else
+        div = UD.knownCells(state)
       end
-      if type(v) ~= "number" or v <= 0 then return nil end
+      if type(v) ~= "number" or v <= 0 or div == nil then return nil end
       return v / div
     end, function(v)
       if v == nil then return T.batt_cell_min .. " -" end
@@ -232,7 +232,7 @@ function M.build(children, zone, state, ctx)
   local edge = innerX + math.max(4, math.floor(innerW * 0.02))
   local rightEdge = innerX + innerW - math.max(4, math.floor(innerW * 0.02))
 
-  local cellsText = string.format("%dS", cells)
+  local cellsText = string.format("%dS", UD.cells(state))
   local cellsW = UD.textWidth(pillFont, cellsText)
   children[#children + 1] = { type = "rectangle", x = edge, y = pillY, w = cellsW + 2 * pillPadX, h = pillH,
     filled = true, color = BLACK, opacity = PILL_OPACITY, rounded = pillRound }

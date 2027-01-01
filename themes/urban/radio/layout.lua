@@ -407,7 +407,7 @@ function L.topBar(nodes, state, x, y, w, h, font, fontH, ctx, showLink)
   local rsWarn, rsCrit = alertSteps(state, "rssi")
   local bars = {}
   if setting(state, "lq_bar") == "on" then
-    bars[#bars + 1] = { read = Common.field(state, "lq"), warn = lqWarn, crit = lqCrit }
+    bars[#bars + 1] = { read = function() return Common.link.quality(state) end, warn = lqWarn, crit = lqCrit }
   end
   if setting(state, "tq_bar") == "on" then
     bars[#bars + 1] = { read = function()
@@ -1133,48 +1133,39 @@ local function recordRow(state, label, sample, field, key, places, def)
 end
 
 local function statsRows(state)
-  local cfg = state.themeConfig or {}
-
-  -- The voltage row is per CELL, with the cell count in the label. The label, the Min and the Max
-  -- belong to the flight that ended, so they take the count of the pack it was flown on where the
-  -- suite took one at the disarm (Common.flownCells); the Latest column is the live reading and
-  -- takes the live count, which follows a pack plugged in after the landing. This view is built
-  -- after the disarm, and the flown count changes only on an arm or a disarm edge, both of which
-  -- rebuild it; the live count is a render key term. So both can be constants of this build.
-  local liveCells = Common.cells(state)
-  local cells = Common.flownCells(state) or liveCells
+  -- The voltage row is per CELL, with the cell count in the label. The Min and the Max belong to the
+  -- flight that ended, so they take the count of the pack it was flown on, which the
+  -- suite takes at the disarm (Common.flownCells); the Latest column is the live reading and
+  -- takes the live count, which follows a pack plugged in after the landing. A column without its
+  -- count is `-`. The flown count is a constant of this build: it changes only on an arm or a disarm edge, both of which
+  -- rebuild the view. The live one is read with the voltage it divides; a change of it builds the label again (L.renderKey).
+  local cells = Common.flownCells(state)
+  local named = cells or Common.knownCells(state)
   local function perCell(v, n)
     v = num(v)
-    if v == nil or v <= 0 then return nil end
+    if v == nil or v <= 0 or n == nil then return nil end
     return v / n
   end
-  local vMin = num(tonumber(cfg.v_min))
   local cellMinColor = C.text
-  if vMin ~= nil then
+  if cells ~= nil then
     -- The least the pack reached against the theme's own minimum, the bound the gauge and the
     -- flight view's cell row are drawn against. Without a minimum on file there is nothing to
-    -- compare with and the figure carries no closure at all.
+    -- compare with.
     -- The suite fills that minimum in for the pack in hand, so it is compared cell for cell: a pack of another count plugged in
-    -- since the landing moves both. Without a count anywhere the two are pack voltages.
-    local battery = state.battery_config
-    local count = tonumber(state.batteryCellCount) or 0
-    if count <= 0 then count = battery and tonumber(battery.batteryCellCount) or 0 end
-    local cellMinBound = count > 0 and vMin / math.floor(count + 0.5) or nil
+    -- since the landing moves both, which are read together here. Its count is the live one or, where that is gone for a moment,
+    -- the one set on the flight controller. Without either there is no verdict: the minimum may be that of another pack than the
+    -- one that was flown.
     cellMinColor = function()
-      local raw = lastStat(state, "minVoltage")
-      if cellMinBound == nil then
-        raw = num(raw)
-        if raw ~= nil and raw > 0 and raw < vMin then return C.crit end
-        return C.text
-      end
-      local v = perCell(raw, cells)
-      if v ~= nil and v < cellMinBound then return C.crit end
+      local v, config = perCell(lastStat(state, "minVoltage"), cells), state.themeConfig
+      local bound = v and config
+        and perCell(tonumber(config.v_min), Common.knownCells(state) or Common.knownCells(state.battery_config))
+      if bound and v < bound then return C.crit end
       return C.text
     end
   end
   local voltage = {
-    label = T.cell_voltage .. " (" .. tostring(cells) .. "S)", sample = "4.20",
-    latest = scaled(function() return perCell(state.voltage, liveCells) end, 2),
+    label = named and T.cell_voltage .. " (" .. tostring(named) .. "S)" or T.cell_voltage, sample = "4.20",
+    latest = scaled(function() return perCell(state.voltage, Common.knownCells(state)) end, 2),
     min = scaled(function() return perCell(lastStat(state, "minVoltage"), cells) end, 2),
     max = scaled(function() return perCell(lastStat(state, "maxVoltage"), cells) end, 2),
     -- The flight view's own cell-row colour, so the two screens cannot disagree about the pack.
@@ -1426,8 +1417,8 @@ local function txBatteryStep(state)
 end
 
 -- Everything that moves is a reactive closure, so the tree only has to be rebuilt when its
--- geometry or one of the build-time readings changes: the zone, the cell count the gauge
--- figures are sized from, the model picture, and the TX battery the pill was painted from.
+-- geometry or one of the build-time readings changes: the zone, the cell count the table
+-- after the flight names, the model picture, and the TX battery the pill was painted from.
 -- Without a key of its own a free-form theme is built once and never again, and a model
 -- change would leave the previous picture up. A slot change needs no term here: the
 -- preference watcher reloads the theme and clears `built` itself. The phase in the key is the
@@ -1447,6 +1438,9 @@ end
 function L.renderKey(zone, state)
   local derived, bp = state.derived, state.batteryPick
   return zone.w .. "|" .. zone.h .. "|" .. Common.cells(state)
+    -- After the flight the label of the cell voltage names the live count where none was kept with the landing: a count that comes
+    -- late builds it, also where it is the one the guess had been.
+    .. (state.themePhase == "postflight" and Common.knownCells(state) == nil and "?" or "")
     -- The picture the suite resolved, which follows the craft name and the cell count as well as the EdgeTX bitmap, and whether a
     -- second antenna has been seen, which adds a bar.
     .. "|" .. tostring(derived and derived.model_image) .. "|" .. tostring(L.diversity(state))
