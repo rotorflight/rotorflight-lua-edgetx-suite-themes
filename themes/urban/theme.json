@@ -10,7 +10,7 @@
   ],
   "maintainers": ["flugifix"],
   "contract": 2,
-  "suite": { "tested": [] },
+  "suite": { "tested": ["snapshot/0.4.1"] },
   "resolutions": ["800x480", "480x320", "480x272"],
   "languages": ["en", "de"],
   "licence": "GPL-3.0-only",
