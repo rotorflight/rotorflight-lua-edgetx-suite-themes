@@ -26,7 +26,7 @@ into the old folder.
 part of the theme contract that they are built on, the `suite` argument a theme's files are run with.
 On an older suite a theme that uses it does not run, and the *Default* theme stands in its place.
 A theme that needs more than any release has says so on its page. It needs the suite's current development state, and
-cannot be installed with the updater yet.
+the updater does not offer it on a published release.
 
 **Themes here are not continuously tested by the Rotorflight team, unless they are marked as
 maintained by Rotorflight** (`maintained.json`).
@@ -43,7 +43,7 @@ screenshots, screen sizes and tested suite releases, and the button to install i
 the radio at *System* → *Settings* → *Dashboard* → *Theme*.
 
 A theme comes in the language of the suite on the card, and in English where a text is missing. It needs
-a published release of the suite on the card that is new enough for the theme. The list is made anew once a day, so a theme that has just
+a suite on the card that is new enough for the theme. The list is made anew once a day, so a theme that has just
 been added here can be missing until the next day.
 
 ### By hand
