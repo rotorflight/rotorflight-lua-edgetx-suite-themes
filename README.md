@@ -25,6 +25,8 @@ into the old folder.
 **Themes here need suite release `snapshot/0.4.0` or a later one.** It is the first release with the
 part of the theme contract that they are built on, the `suite` argument a theme's files are run with.
 On an older suite a theme that uses it does not run, and the *Default* theme stands in its place.
+A theme that needs more than any release has says so on its page. It needs the suite's current development state, and
+the updater does not offer it on a published release.
 
 **Themes here are not continuously tested by the Rotorflight team, unless they are marked as
 maintained by Rotorflight** (`maintained.json`).
@@ -41,14 +43,15 @@ screenshots, screen sizes and tested suite releases, and the button to install i
 the radio at *System* → *Settings* → *Dashboard* → *Theme*.
 
 A theme comes in the language of the suite on the card, and in English where a text is missing. It needs
-a published release of the suite on the card that is new enough for the theme. The list is made anew once a day, so a theme that has just
+a suite on the card that is new enough for the theme. The list is made anew once a day, so a theme that has just
 been added here can be missing until the next day.
 
 ### By hand
 
 1. Download this repository (*Code* → *Download ZIP*) or the single theme folder.
 2. Pick the theme under `themes/<id>/`. Check `theme.json`: the theme should list your screen
-   size under `resolutions` and your suite release under `suite.tested`.
+   size under `resolutions` and your suite release under `suite.tested`. `master` there stands for the suite's development state:
+   no release has what the theme needs yet.
 3. Replace the theme's translation markers with text (see below).
 4. Copy the **contents of that copy of `radio/`** onto the radio into a new folder named exactly
    `<id>` inside the user theme folder from the table above, for example

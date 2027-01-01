@@ -144,7 +144,8 @@ sense. A settings page (`configure.lua`) names its labels the same way.
 - **A hand install shows the markers as they are**, because nothing replaces them on the way to the radio (see
   the README).
 - **To test a theme and take its screenshots**, let this repository's tool make a copy of `radio/`
-  with the texts put in. It needs a checkout of the suite at a tested release tag:
+  with the texts put in. It needs a checkout of the suite at a tested release tag (or its `master`, see
+  [Tested suite release](#tested-suite-release)):
 
   ```
   python3 tools/fill_texts.py themes/<id> --suite-root <suite checkout> --out <new folder>
@@ -226,6 +227,19 @@ have run the theme on it, on a radio or in the simulator. When a new suite relea
 pull request that only adds the new tag is welcome; CI then runs the suite's checks at that
 release.
 
+**While no release has the version of the theme contract your theme needs, or a later one**, write `["master"]`, and nothing beside it: you
+have run the theme on the suite's current `master`. Name the commit in the pull request, and put this line on the theme's page:
+
+```
+No release of the suite has what this theme needs yet.
+```
+
+CI checks such a theme on the suite's master as it is at each run, so a change of the suite can turn it red. Once a release has
+that version of the contract, CI asks for the release: run the theme on it, name it in place of `master` and take the line
+away. On a published release the updater does not offer a theme that names `master`. An update of a theme that pilots already
+install from there therefore waits for the release, or they can no longer install the theme. What this page says of a tested
+release holds for the master then.
+
 ## Licence
 
 By contributing you release your theme under the GNU General Public License, version 3
@@ -260,9 +274,10 @@ A maintainer can hand a theme over with a pull request that changes `maintainers
 
 ## After a suite release
 
-The updater shows a theme whose `suite.tested` does not list the release on the card as not tested
-with it; nothing is blocked. A run that checks every theme here against a new suite release and
-opens one issue for the themes that fail is planned, and comes once there are themes to check.
+The updater says of a theme whose `suite.tested` lists only releases newer than the one on the card that it is not tested
+with it. A new release blocks no theme that lists releases; one that names `master` has to name a release instead once one has
+the contract it needs ([Tested suite release](#tested-suite-release)). A run that checks every theme here against a new suite release and
+opens one issue for the themes that fail is planned.
 
 ## When a theme is retired
 
