@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "id": "urban",
+  "name": "Urban",
+  "description": "One screen for the whole flight: model picture, a tall battery, five values of your choice, link bars. Light or dark.",
+  "about": "Everything of a flight on one screen: the picture of your model with governor, throttle and profiles at the left, a tall battery in the middle, five values of your choice at the right, link bars across the top and the arm state at the foot. After the flight it shows a table with the lowest and the highest readings. In full screen a press on the battery, the link, the values or the status opens a page with more. Light or dark. It is the Urban theme that comes with the suite, as a theme of its own.",
+  "version": "0.1.0",
+  "changes": [
+    { "version": "0.1.0", "text": "First version." }
+  ],
+  "maintainers": ["flugifix"],
+  "contract": 2,
+  "suite": { "tested": ["snapshot/0.4.1"] },
+  "resolutions": ["800x480", "480x320", "480x272"],
+  "languages": ["en", "de"],
+  "licence": "GPL-3.0-only",
+  "status": "active"
+}

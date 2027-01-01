@@ -1,0 +1,1452 @@
+-- The panels the flight view and the statistics view are assembled from.
+--
+-- The drawing primitives and the readers are in common.lua, the arrangement is here: buildFlight, buildStats, sources and
+-- renderKey are what the phase files take.
+--
+-- Extending the theme -- where a change goes, and what it costs:
+--
+--   a new value the five rows can show     one entry in readings.lua: the settings page and the
+--                                          drawing read that list.
+--   a new panel or a new box in a panel    a build-time function here appending nodes; every
+--                                          moving field a Common.getter over `state`; every
+--                                          firmware probe at build time, never in a closure.
+--   a new build-time reading               a term in L.renderKey -- with a dead band where the
+--                                          reading is continuous, or the panel rebuilds on noise.
+--   a derived quantity (a latch, a peak,   NOT here. A theme has no per-pass entry point but the
+--   a decoder, a sag detector)             render key, and that runs inside the suite's most
+--                                          expensive pass. Derivation belongs on the suite's
+--                                          `state` or flight record; the theme draws it.
+
+local suite = ...
+local Common = suite.load("common.lua")
+
+local L = {}
+local C = Common.C
+local T = Common.T
+local num = Common.num
+
+-- The colour scheme's option list and its default, forwarded from common.lua where the
+-- palettes are. The configure page loads this module and not common.lua, and a page that
+-- carried its own copy of the list would be free to offer a scheme the theme cannot draw.
+L.SCHEMES = Common.SCHEMES
+L.DEFAULT_SCHEME = Common.DEFAULT_SCHEME
+
+-- The settings this theme carries beyond the five value rows, the colour scheme and the arm
+-- colours. They are declared HERE for the reason the value catalogue is here: the settings page
+-- loads this module, so the list a pilot chooses from and the list the panels draw from are one
+-- list and cannot drift apart.
+--
+-- This half is what the DRAWING needs and nothing else: the key, the page of init.lua the row is
+-- set on, the values that are valid, and the default. The defaults are the plainest picture: the
+-- clock shows the time alone and the rows carry no units.
+--
+-- Values are STRINGS; common.lua says why. The battery's two levels are not here: the settings page has rows of their own for
+-- them, and Common.fuelSteps reads them.
+--
+-- None of these belongs in the render key. A themeConfig read is a BUILD-TIME read: the suite
+-- reloads the theme when its preferences change, and what the key bills is a reading that moves
+-- in flight, which no setting does.
+local ON_OFF = { "on", "off" }
+
+L.SETTINGS = {
+  -- The firmware's own frame around every place on the full screen that takes a press -- the
+  -- menu and tool buttons, the profile row, the link bars, the buttons of the views. Off covers
+  -- it (Common.button); the outlines this theme draws itself stay.
+  { page = "look",   key = "tap_frames", values = ON_OFF,                      default = "on" },
+  { page = "topbar", key = "clock",      values = { "date_time", "time" },     default = Common.CLOCK_MODE_DEFAULT },
+  -- The link bars, one row each: the receiver's link quality, the transmitter's, and the signal
+  -- strength as headroom above the air rate's sensitivity floor.
+  { page = "topbar", key = "lq_bar",     values = ON_OFF,                      default = "on" },
+  { page = "topbar", key = "tq_bar",     values = ON_OFF,                      default = "on" },
+  { page = "topbar", key = "rssi_bars",  values = ON_OFF,                      default = "on" },
+  { page = "topbar", key = "tx_battery", values = ON_OFF,                      default = "on" },
+  { page = "topbar", key = "bar_colors", values = { "always", "warn" },        default = "always" },
+  -- The status bar's transmitter power.
+  { page = "topbar", key = "tpwr",       values = ON_OFF,                      default = "on" },
+  -- The link bars' warning and critical steps are not settings of this theme: they are the levels
+  -- of the announcements (Settings > Audio > Events > Link), read off `state.alerts` (Common.link.alertSteps),
+  -- so a bar turns amber where the voice speaks. A value an older version of this theme stored
+  -- for its own steps stays in the settings file and is no longer read.
+  { page = "rows",   key = "units",      values = ON_OFF,                      default = "off" },
+  { page = "rows",   key = "temp_colors", values = { "off", "standard", "early" }, default = Common.TEMP_COLORS_DEFAULT },
+}
+
+-- And this half is what the SETTINGS PAGE needs: the row's label and a label per value. It is a
+-- FUNCTION rather than a table, and that is the whole of the trick -- a function body costs the
+-- widget's Lua state one closure at load, where the same strings as a literal cost a table
+-- constructor per row and per option, paid in the pass that RELOADS THE THEME -- which runs on
+-- every phase change -- for text the widget never draws. The settings page calls this once, in a
+-- Lua state of its own.
+--
+-- A value with no label here would reach the page as its raw stored string.
+--
+-- Every word is a translation marker in the settings page's block of the suite's translation
+-- files, resolved by the packager into each locale's build. On, Off, Always and Standard are the
+-- suite's own words for them, read from the pages that already carry them.
+function L.settingsLabels()
+  local function onOff()
+    return { on = "@i18n(app.pages.flight_tuning_advanced_pid_controller.tbl_on)@",
+             off = "@i18n(app.pages.flight_tuning_advanced_pid_controller.tbl_off)@" }
+  end
+  return {
+    tap_frames = { label = "@i18n(theme.tap_frames)@", values = onOff() },
+    clock = { label = "@i18n(theme.clock)@",
+              values = { date_time = "@i18n(theme.clock_date_time)@",
+                         time = "@i18n(theme.clock_time)@" } },
+    lq_bar = { label = "@i18n(theme.lq_bar)@", values = onOff() },
+    tq_bar = { label = "@i18n(theme.tq_bar)@", values = onOff() },
+    rssi_bars = { label = "@i18n(theme.rssi_bars)@", values = onOff() },
+    tx_battery = { label = "@i18n(theme.tx_battery)@", values = onOff() },
+    tpwr = { label = "@i18n(theme.status_bar)@: TPWR", values = onOff() },
+    bar_colors = { label = "@i18n(theme.bar_colors)@",
+                   values = { always = "@i18n(app.pages.setup_adjustments.channel_always)@",
+                              warn = "@i18n(theme.bar_colors_warn)@" } },
+    units = { label = "@i18n(theme.units)@", values = onOff() },
+    temp_colors = { label = "@i18n(theme.temp_colors)@",
+                    values = { off = "@i18n(app.pages.flight_tuning_advanced_pid_controller.tbl_off)@",
+                               standard = "@i18n(app.pages.settings_dashboard_inflight.standard)@",
+                               early = "@i18n(theme.temp_colors_early)@" } },
+  }
+end
+
+local SETTINGS_BY_KEY = {}
+for i = 1, #L.SETTINGS do
+  SETTINGS_BY_KEY[L.SETTINGS[i].key] = L.SETTINGS[i]
+end
+
+-- What the pilot chose for one key, or the theme's own default where he has chosen nothing.
+local function setting(state, key)
+  local entry = SETTINGS_BY_KEY[key]
+  return Common.option(state, key, entry.values, entry.default)
+end
+L.setting = setting
+
+-- The readings a position or a tile can show, and the telemetry view's tiles: one list for both.
+local Readings = suite.load("readings.lua")(Common, setting)
+L.SOURCES, L.TILE_COUNT, L.DEFAULT_TILES = Readings.SOURCES, Readings.TILE_COUNT, Readings.DEFAULT_TILES
+L.SOURCES_BY_ID, L.conversion, L.unitOf = Readings.BY_ID, Readings.conversion, Readings.unitOf
+local alertSteps = Common.link.alertSteps
+L.diversity = Common.link.diversity
+local SOURCES_BY_ID, CELSIUS, conversion, unitOf = Readings.BY_ID, Readings.CELSIUS, Readings.conversion, Readings.unitOf
+
+local OUTER_PAD = 2
+local CARD_GAP = 2
+local CARD_PAD = 3
+
+-- ---------------------------------------------------------------------------
+-- the full screen surface: the menu control
+-- ---------------------------------------------------------------------------
+
+-- On the full screen surface the suite hands the build a `ctx` (and only there), and a theme that
+-- binds a press of its own gets no controls of the suite over it. This theme binds two small boxed glyphs
+-- at the left end of the top bar, before the clock: this one opens the quick menu, the one beside
+-- it the suite's tool (L.toolControl). There is no close control -- a long press on RTN leaves full screen in the firmware, and
+-- init.lua declares that (`fullscreenExit`), which is what the suite's theme check reads.
+-- With PAGE on Theme radio-wide, the page keys open the menu only when bound.
+--
+-- The press is a `button`, and everything drawn over it is a LINE: on the full screen surface a
+-- rectangle takes a press and hands it to its PARENT, so a rectangle over the button would
+-- swallow every press landing on it. A line is created not clickable. The button's own fill is
+-- the panel's, so what shows is the outline and the three bars, drawn as lines over it. EdgeTX
+-- gives every button a theme-coloured border of its own; the outline lines lie over it.
+--
+-- Returns the width it took, so the clock can start after it. Without a ctx -- the widget zone,
+-- a suite that does not know the key -- nothing is drawn and nothing is taken: the glyph is a
+-- full screen control only.
+function L.menuControl(nodes, ctx, x, y, h)
+  if type(ctx) ~= "table" or type(ctx.action) ~= "function" then return 0 end
+  local action = ctx.action
+  local boxH = math.max(8, h - 2)
+  local boxW = boxH
+  local bx, by = x, y + 1
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openView:menu") end).name = "wide"
+  local x1, y1 = bx + boxW - 1, by + boxH - 1
+  local edges = {
+    { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },
+    { { bx, by }, { bx, y1 } }, { { x1, by }, { x1, y1 } },
+  }
+  for i = 1, 4 do
+    nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0, pts = edges[i],
+      color = C.line, thickness = 2 }
+  end
+  -- The bars scaled from the box, so the glyph keeps its shape on both screen heights.
+  local barTh = math.max(2, math.floor(boxH * 0.11))
+  local padX = math.max(3, math.floor(boxW * 0.24))
+  local barX = bx + padX
+  local barW = boxW - 2 * padX
+  local gap = math.max(barTh + 1, math.floor(boxH * 0.20))
+  local midY = by + math.floor(boxH / 2) - math.floor(barTh / 2)
+  for i = -1, 1 do
+    local lineY = midY + i * gap + math.floor(barTh / 2)
+    nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0,
+      pts = { { barX, lineY }, { barX + barW, lineY } }, color = C.line, thickness = barTh }
+  end
+  return boxW + 4
+end
+
+-- Whether the full screen build's ctx comes from a suite with theme views -- the one that runs
+-- this theme's own views (init.lua `views`) and hands out `ctx.entry`. Only then does the flight
+-- view bind the two taps that open them; a suite without them gets exactly the tree it always got.
+local function hasViews(ctx)
+  return type(ctx) == "table" and type(ctx.action) == "function" and type(ctx.entry) == "function"
+end
+
+-- The second control of the top bar, beside the menu glyph and of its size and outline: it opens
+-- the suite's tool (`openTool`), on a suite with theme views -- the suite this theme's views run on,
+-- whose quick menu offers the tool as well. Returns the width it took, as L.menuControl does.
+--
+-- The suite opens the tool only while the model is disarmed, and refuses the action while it is
+-- armed, as its quick menu offers the tool only while
+-- disarmed. So the control says so: while armed, its outline and its glyph are drawn in the
+-- track colour, the colour of a row that is not available in this theme's views. The arm state
+-- is read per frame by one colour function every line of the control shares, rather than at
+-- build time: the render key does not carry it, so the flight view is not rebuilt on the arm
+-- edge (L.renderKey).
+--
+-- The glyph is four squares in a square, the picture of a set of tools; each square is a short
+-- line as thick as it is long.
+function L.toolControl(nodes, state, ctx, x, y, h)
+  if not hasViews(ctx) then return 0 end
+  local action = ctx.action
+  local ink = function()
+    if state.armed == true then return C.track end
+    return C.line
+  end
+  local boxH = math.max(8, h - 2)
+  local boxW = boxH
+  local bx, by = x, y + 1
+  Common.button(nodes, bx, by, boxW, boxH, C.bg, function() action("openTool") end).name = "wide"
+  local x1, y1 = bx + boxW - 1, by + boxH - 1
+  local edges = {
+    { { bx, by }, { x1, by } }, { { bx, y1 }, { x1, y1 } },
+    { { bx, by }, { bx, y1 } }, { { x1, by }, { x1, y1 } },
+  }
+  for i = 1, 4 do
+    nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0, pts = edges[i],
+      color = ink, thickness = 2 }
+  end
+  local s = math.max(2, math.floor(boxH * 0.22))
+  local gap = math.max(2, math.floor(boxH * 0.12))
+  local ox = bx + math.floor((boxW - 2 * s - gap) / 2)
+  local oy = by + math.floor((boxH - 2 * s - gap) / 2)
+  for i = 0, 1 do
+    for j = 0, 1 do
+      local cx = ox + i * (s + gap)
+      local cy = oy + j * (s + gap) + math.floor(s / 2)
+      nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0,
+        pts = { { cx, cy }, { cx + s, cy } }, color = ink, thickness = s }
+    end
+  end
+  return boxW + 4
+end
+
+-- A press over an area that is drawn anyway: a button in the panel's own colour, appended BEFORE
+-- what is drawn over it, which then has to be labels and lines -- a rectangle over a press takes
+-- the press away from it. EdgeTX draws every button with a frame of its own, which the pilot can
+-- have covered (Common.button).
+local function tapArea(nodes, x, y, w, h, press)
+  Common.button(nodes, x, y, w, h, C.bg, press)
+end
+
+-- A press over a bar, whose track and fill are rectangles built into the button: a rectangle hands a
+-- press it takes on to the object it was built into (radio/src/gui/colorlcd/libui/window.cpp,
+-- Window::onClicked), where over the button it would take the press away. Returns the list to build
+-- them into and the screen position of its origin.
+local function barTapArea(nodes, x, y, w, h, press)
+  local insetX, insetY = L.buttonInset()
+  return Common.buttonInto(nodes, x, y, w, h, C.bg, press, insetX, insetY)
+end
+
+-- ---------------------------------------------------------------------------
+-- the full screen surface: the keys
+-- ---------------------------------------------------------------------------
+
+-- What a key may do in full screen, as the pilot chooses it on the Keys settings page: a stored
+-- id and the suite action it stands for. The settings page offers exactly these, so the two cannot
+-- drift apart. The battery picker is not among them: the suite opens it while a pick is pending
+-- and at no other time. `suite_tool` is the suite's tool, which the suite opens only while the
+-- model is disarmed: armed, the key does nothing. `flight_log` is the same tool opened on its
+-- Flight Log page, which the suite opens under the same condition.
+L.KEY_ACTIONS = {
+  { id = "none",       action = "none" },
+  { id = "menu",       action = "openView:menu" },
+  { id = "tools",      action = "openView:urban_menu" },
+  { id = "link",       action = "openView:detail_link" },
+  { id = "telemetry",  action = "openView:detail_telemetry" },
+  { id = "battery",    action = "openView:detail_battery" },
+  { id = "status",     action = "openView:detail_status" },
+  { id = "suite_tool", action = "openTool" },
+  { id = "flight_log", action = "openTool:tools_flight_log_page" },
+  { id = "exit",       action = "exitFullscreen" },
+}
+
+-- The keys the pilot can bind: the suite's name in `ctx.keys`, the stored key and its default, Nothing.
+-- Quick menu is an explicit binding, including on PAGE keys. The radio-wide defaults of
+-- Settings > Dashboard > Keys are where PAGE, SYS and TELE get theirs.
+-- A binding here acts only while that page leaves the key on Theme.
+--
+-- Not rows of L.SETTINGS: those are what the drawing reads, and a key binding draws nothing.
+L.KEYS = {
+  { key = "pageDown", pref = "theme_key_page_down", default = "none" },
+  { key = "pageUp",   pref = "theme_key_page_up",   default = "none" },
+  { key = "mdl",      pref = "theme_key_mdl",       default = "none" },
+  { key = "sys",      pref = "theme_key_sys",       default = "none" },
+  { key = "tele",     pref = "theme_key_tele",      default = "none" },
+}
+
+local KEY_ACTION_IDS = {}
+local KEY_ACTION_BY_ID = {}
+for i = 1, #L.KEY_ACTIONS do
+  KEY_ACTION_IDS[i] = L.KEY_ACTIONS[i].id
+  KEY_ACTION_BY_ID[L.KEY_ACTIONS[i].id] = L.KEY_ACTIONS[i].action
+end
+
+-- Fill `ctx.keys` from the pilot's choices, in full screen. A key set to Nothing
+-- is left unbound, and the suite then does nothing with it either. Every key is
+-- written on every build, an unbound one as nil: the suite keeps one `ctx` for the whole visit to
+-- full screen, so a binding cleared on the page has to be cleared here as well. A build-time read
+-- like every other setting -- the suite reloads the theme when its preferences change.
+function L.bindKeys(state, ctx)
+  if not hasViews(ctx) or type(ctx.keys) ~= "table" then return end
+  local keys = ctx.keys
+  for i = 1, #L.KEYS do
+    local entry = L.KEYS[i]
+    local id = Common.option(state, entry.pref, KEY_ACTION_IDS, entry.default)
+    if id == "none" then
+      keys[entry.key] = nil
+    else
+      keys[entry.key] = KEY_ACTION_BY_ID[id]
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- top bar: menu and tool glyphs, clock, link bars, TX battery pill
+-- ---------------------------------------------------------------------------
+
+-- The transmitter's battery as the suite hands it over (`tx_battery` in L.sources): volts, per cent and whether it is low. Read
+-- while building; the render key carries it in steps, so the pill follows it at the cost of a rebuild only when it moves.
+function L.txBattery(state)
+  local tx = state.txBattery
+  if type(tx) ~= "table" then return nil, nil, false end
+  return tx.volts, tx.percent, tx.low == true
+end
+
+-- A link bar's fill as a reactive `size`: `full` pixels at 100, clamped to 0..100, worked out
+-- once per change of the reading rather than on every frame.
+local function barLength(read, full, fh)
+  local lastV, lastW = Common.UNSET, 0
+  return function()
+    local v = read()
+    if v ~= lastV then
+      lastV = v
+      local p = v or 0
+      if p < 0 then p = 0 elseif p > 100 then p = 100 end
+      lastW = math.floor(full * p / 100)
+    end
+    return lastW, fh
+  end
+end
+
+-- The top bar, left to right: the menu and tool glyphs (full screen only), the clock, the link bars
+-- centred on the bar's midline, the radio battery pill at the right end.
+--
+-- `showLink` false draws the clock and the pill and nothing between them, whatever the pilot
+-- set for the bars: the statistics view is the one caller that passes it, and after a flight
+-- the link has nothing left to report that the table below does not say better.
+function L.topBar(nodes, state, x, y, w, h, font, fontH, ctx, showLink)
+  local textY = y + math.floor((h - fontH) / 2)
+
+  -- Every setting this bar reads is a BUILD-TIME read of state.themeConfig, and none of them is
+  -- in the render key: the suite reloads the theme when its preferences change.
+  local quietBars = setting(state, "bar_colors") == "warn"
+
+  local clockX = x + 1 + L.menuControl(nodes, ctx, x + 1, y, h)
+  clockX = clockX + L.toolControl(nodes, state, ctx, clockX, y, h)
+
+  -- The clock, in the mode the pilot chose, and its width measured against THAT mode's own
+  -- sample -- common.lua keeps the format and the sample in one entry.
+  local clock = Common.clockMode(setting(state, "clock"))
+  local clockW = Common.textWidth(font, clock.sample) + 8
+  Common.label(nodes, clockX, textY, clockW, fontH, Common.clock(clock), font, C.text, LEFT)
+
+  -- The TX battery as a pill: fill, terminal, outline, and the percentage over it. Switched
+  -- off, the pill is not drawn AND its width is given back to the link bars.
+  local rightLimit = x + w
+  if setting(state, "tx_battery") == "on" then
+    local pillH = math.max(8, math.floor((h - 2) * ((h >= 28) and 0.76 or 0.92)))
+    local pillW = math.max(30, math.floor(pillH * 2.6))
+    local termW = math.max(2, math.floor(pillW * 0.06))
+    local pillX = x + w - pillW - termW - 1
+    local pillY = y + math.floor((h - pillH) / 2)
+    local pillR = math.max(2, math.floor(pillH * 0.26))
+    local volts, pct, low = L.txBattery(state)
+    Common.rect(nodes, pillX + pillW, pillY + math.floor(pillH * 0.28), termW,
+      math.max(2, math.floor(pillH * 0.44)), C.line, true, 0)
+    if pct ~= nil and pct > 0 then
+      Common.rect(nodes, pillX + 1, pillY + 1, math.max(1, math.floor((pillW - 2) * pct / 100)), pillH - 2,
+        low and C.vtx_low or C.vtx_ok, true, math.max(1, pillR - 2))
+    end
+    Common.rect(nodes, pillX, pillY, pillW, pillH, C.line, false, pillR, 1)
+    local pillFont = Common.selectFont(pillH - 2, pillW - 4, "100%")
+    local pillFontH = Common.measure(pillFont, "100%")
+    Common.label(nodes, pillX, pillY + math.floor((pillH - pillFontH) / 2), pillW, pillFontH,
+      (pct ~= nil) and string.format("%d%%", pct)
+        or (volts and string.format("%.1fV", volts) or "--"),
+      pillFont, C.pill_ink, CENTER)
+    rightLimit = pillX
+  end
+  if showLink == false then return end
+
+  -- The link bars, stacked: RQ, TQ, the receiver's first antenna and -- once the link has shown
+  -- that a second one is there -- the second. Each bar is its reading across the width, with
+  -- notches at its warning and critical steps, green / amber / red by those steps (or neutral
+  -- while fine, where the pilot chose colour only on warning). The steps are the announcements'
+  -- levels: link quality's for both link-quality bars, the RSSI alert's for the signal bars.
+  local lqWarn, lqCrit = alertSteps(state, "lq")
+  local rsWarn, rsCrit = alertSteps(state, "rssi")
+  local bars = {}
+  if setting(state, "lq_bar") == "on" then
+    bars[#bars + 1] = { read = function() return Common.link.quality(state) end, warn = lqWarn, crit = lqCrit }
+  end
+  if setting(state, "tq_bar") == "on" then
+    bars[#bars + 1] = { read = function()
+      local d = state.derived
+      local v = d and d.TQly
+      return type(v) == "number" and v or nil
+    end, warn = lqWarn, crit = lqCrit }
+  end
+  if setting(state, "rssi_bars") == "on" then
+    local rss = Common.link.headroom
+    bars[#bars + 1] = { read = rss(state, "rss1"), warn = rsWarn, crit = rsCrit }
+    -- The second antenna is a bar only where the suite has seen diversity, which is a build-time
+    -- reading carried in the render key.
+    if L.diversity(state) then
+      bars[#bars + 1] = { read = rss(state, "rss2"), warn = rsWarn, crit = rsCrit }
+    end
+  end
+  local n = #bars
+  if n == 0 then return end
+
+  -- Always centred on the bar's midline, so the cluster never moves when the clock or the pill
+  -- change width; at most 40 % of the bar, and shrunk symmetrically if either side would touch.
+  local leftLimit = clockX + clockW + 6
+  local mid = x + math.floor(w / 2)
+  local half = math.min(mid - leftLimit, (rightLimit - 6) - mid)
+  local barW = math.max(8, math.min(2 * half, math.floor(w * 0.40)))
+  local barX = mid - math.floor(barW / 2)
+  local availH = math.max(n * 2, h - 2)
+  local slotH = math.floor(availH / n)
+  local barH = math.max(2, slotH - 1)
+  local topY = y + math.floor((h - slotH * n) / 2)
+  -- Two looks: an outlined track with a fill inset in it where a bar is at least six pixels
+  -- tall, a plain filled track below that, which is what a 480x320 screen gets.
+  local outlined = barH >= 6
+  local good = quietBars and C.neut or C.ok
+
+  -- In full screen, on a suite with theme views, the cluster is the tap that opens the link view:
+  -- the bars are what that page shows in detail. The track and the fill are then built into the
+  -- press and the rest over it is lines, in the same places and colours (L.barLines); the widget
+  -- zone draws the rectangles it always drew.
+  local asLines = hasViews(ctx)
+  local inner, ox, oy
+  if asLines then
+    local action = ctx.action
+    inner, ox, oy = barTapArea(nodes, barX - 2, topY - 1, barW + 4, slotH * n + 1,
+      function() action("openView:detail_link") end)
+  end
+
+  for i = 1, n do
+    local read, warn, crit = bars[i].read, bars[i].warn, bars[i].crit
+    local by = topY + (i - 1) * slotH
+    -- Decided once per change of the reading, as the gauge's fill colour is (Common.fuelLevel).
+    local lastV, lastColor = Common.UNSET, nil
+    local color = function()
+      local v = read()
+      if v == lastV then return lastColor end
+      lastV = v
+      if v == nil then lastColor = C.track
+      elseif crit and v <= crit then lastColor = C.crit
+      elseif warn and v <= warn then lastColor = C.warn
+      else lastColor = good end
+      return lastColor
+    end
+    if asLines then
+      L.barLines(nodes, inner, ox, oy, barX, by, barW, barH, outlined, warn, crit, read, color)
+    elseif outlined then
+      local fh, fwMax = barH - 2, barW - 2
+      Common.rect(nodes, barX, by, barW, barH, C.frame, false, 2, 1)
+      nodes[#nodes + 1] = {
+        type = "rectangle", x = barX + 1, y = by + 1, w = 1, h = fh, filled = true, rounded = 1,
+        color = color,
+        size = barLength(read, fwMax, fh)
+      }
+      local nh = math.max(2, math.floor(barH * 0.45))
+      if crit then
+        Common.rect(nodes, barX + math.floor(barW * crit / 100), by + barH - nh, 2, nh, C.tick, true, 0)
+        Common.rect(nodes, barX + math.floor(barW * warn / 100), by + barH - nh, 2, nh, C.tick, true, 0)
+      end
+    else
+      Common.rect(nodes, barX, by, barW, barH, C.track, true, 0)
+      nodes[#nodes + 1] = {
+        type = "rectangle", x = barX, y = by, w = 1, h = barH, filled = true,
+        color = color,
+        size = function()
+          local v = read() or 0
+          if v < 0 then v = 0 elseif v > 100 then v = 100 end
+          return math.floor(barW * v / 100), barH
+        end
+      }
+      if crit then
+        Common.rect(nodes, barX + math.floor(barW * crit / 100), by, 1, barH, C.tick, true, 0)
+        Common.rect(nodes, barX + math.floor(barW * warn / 100), by, 1, barH, C.tick, true, 0)
+      end
+    end
+  end
+end
+
+-- One link bar for the full screen tap cluster above: the same track, fill, notches and outline as
+-- the zone's rectangles, at the same coordinates. The track and the fill are rectangles built into the
+-- press (`inner`, whose origin is at `ox`, `oy`); the notches and the outline are lines over it, as a
+-- line takes no press. The fill cannot be a line: a line's size setter redraws it however the value
+-- moved (radio/src/lua/lua_lvgl_widget.cpp, LvglWidgetLineBase::setSize, which sets its points and its
+-- width unconditionally), so a reactive `size` on one repaints a box from the parent's origin to the
+-- line's far corner on every pass. A rectangle's ends in lv_obj_set_size, which compares first.
+local function vline(nodes, x, y1, y2, color, thickness)
+  nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0,
+    pts = { { x, y1 }, { x, y2 } }, color = color, thickness = thickness }
+end
+
+function L.barLines(nodes, inner, ox, oy, barX, by, barW, barH, outlined, warn, crit, read, color)
+  local x0, fw, fh = barX, barW, barH
+  if outlined then x0, fw, fh = barX + 1, barW - 2, barH - 2 end
+  if not outlined then
+    Common.rect(inner, barX - ox, by - oy, barW, barH, C.track, true)
+  end
+  inner[#inner + 1] = {
+    type = "rectangle", x = x0 - ox, y = (outlined and by + 1 or by) - oy, w = 1, h = fh, filled = true,
+    color = color,
+    size = barLength(read, fw, fh)
+  }
+  if outlined then
+    local nh = math.max(2, math.floor(barH * 0.45))
+    if crit then
+      vline(nodes, barX + math.floor(barW * crit / 100) + 1, by + barH - nh, by + barH - 1, C.tick, 2)
+      vline(nodes, barX + math.floor(barW * warn / 100) + 1, by + barH - nh, by + barH - 1, C.tick, 2)
+    end
+    local x1, y1 = barX + barW - 1, by + barH - 1
+    local edges = {
+      { { barX, by }, { x1, by } }, { { barX, y1 }, { x1, y1 } },
+      { { barX, by }, { barX, y1 } }, { { x1, by }, { x1, y1 } },
+    }
+    for i = 1, 4 do
+      nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0, pts = edges[i],
+        color = C.frame, thickness = 1 }
+    end
+  else
+    if crit then
+      vline(nodes, barX + math.floor(barW * crit / 100), by, by + barH - 1, C.tick, 1)
+      vline(nodes, barX + math.floor(barW * warn / 100), by, by + barH - 1, C.tick, 1)
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- left panel: model, totals, governor and throttle, status line, profiles
+-- ---------------------------------------------------------------------------
+
+function L.statusPanel(nodes, state, x, y, w, h, font, fontH, ctx)
+  local pad = CARD_PAD
+  local innerW = math.max(20, w - 2 * pad)
+
+  -- Fixed image slot: the sections below must not move when one model has a taller
+  -- picture than the next.
+  local imageSlotH = math.max(1, math.floor(h * 0.32))
+  local yMeta = pad + imageSlotH
+  local rest = math.max(1, h - yMeta - pad)
+  local hMeta = math.max(fontH + 4, math.floor(rest * 0.28))
+  local hGov = math.max(fontH + 2, math.floor(rest * 0.30))
+  local hStat = math.max(fontH + 2, math.floor(rest * 0.16))
+  local hGrid = math.max(fontH + 2, rest - hMeta - hGov - hStat)
+
+  local yGov = yMeta + hMeta
+  local yStat = yGov + hGov
+  local yGrid = yStat + hStat
+
+  local halfW = math.floor(innerW / 2)
+  local govW = math.floor(innerW * 0.62)
+  local thrW = innerW - govW
+  local thirdW = math.floor(innerW / 3)
+  local thirdLastW = innerW - 2 * thirdW
+
+  -- At the top of its slot: the node is as tall as the scaled picture.
+  local imagePath, bw, bh = Common.modelImage(state)
+  local imageH = imageSlotH
+  if bw then imageH = math.max(1, math.floor(bh * math.min(innerW / bw, imageSlotH / bh))) end
+  nodes[#nodes + 1] = {
+    type = "image", x = x + pad, y = y + pad, w = innerW, h = imageH,
+    file = imagePath, fill = false
+  }
+
+  -- Both totals share one font so their baselines cannot drift apart: picked against the
+  -- wider of the two samples.
+  local metaFont = Common.selectFont(hMeta - fontH, innerW - halfW, "999:59:59")
+  local metaH = Common.measure(metaFont, "999:59:59")
+  local metaPad = math.max(0, math.floor((hMeta - fontH - metaH) / 2))
+  Common.stacked(nodes, x + pad, y + yMeta, halfW, metaPad, T.flights,
+    Common.fieldGetter(state, "flights", Common.integer), font, fontH, metaFont, metaH)
+  Common.stacked(nodes, x + pad + halfW, y + yMeta, innerW - halfW, metaPad, T.total_time,
+    Common.fieldGetter(state, "totalFlightSeconds", Common.longDuration), font, fontH, metaFont, metaH)
+
+  -- The governor is sized against the widest governor name and never above MIDSIZE, the
+  -- throttle against "100%" on its own -- which is why "Safe" beside "Throttle off" is the
+  -- larger of the two.
+  local govSample = Common.governorSample()
+  local govFont = Common.selectFont(hGov - fontH, govW, govSample, MIDSIZE)
+  local govH = Common.measure(govFont, govSample)
+  local thrFont = Common.selectFont(hGov - fontH, thrW, "100%")
+  local thrH = Common.measure(thrFont, "100%")
+  local govPad = math.max(0, math.floor((hGov - fontH - math.max(govH, thrH)) / 2))
+  -- In full screen, on a suite with theme views, the governor row and the status line under it are
+  -- the tap that opens the status view (statusview.lua), which says more about both. Drawn before
+  -- their labels, which lie over it; the separator between the two is then a line, which takes no
+  -- press, and the area stops a pixel short of the separator under it.
+  local statusTap = hasViews(ctx)
+  if statusTap then
+    local action = ctx.action
+    tapArea(nodes, x + pad, y + yGov, innerW, hGov + hStat - 1, function() action("openView:detail_status") end)
+  end
+  Common.stacked(nodes, x + pad, y + yGov, govW, govPad, T.governor,
+    Common.governorText(state), font, fontH, govFont, govH)
+  Common.stacked(nodes, x + pad + govW, y + yGov, thrW, govPad, T.throttle,
+    Common.throttleText(state), font, fontH, thrFont, thrH)
+
+  -- The status line. What it says in which order, and why, is Common.statusLine's -- one
+  -- closure, which the text node and the colour node both read.
+  --
+  -- The font is picked against "ESC Motor Connection" across the whole width. The strings the
+  -- line draws are mostly CAPITALS -- the controller's verdicts and the compact arming reasons --
+  -- and Common.label truncates nothing, it draws past the end of its box. So the number of
+  -- characters that fits is MEASURED, in the chosen font, against a word of ordinary capitals:
+  -- the average capital rather than the widest one (a "W"), because a cut at the widest would
+  -- shorten arming reasons that fit whole. One extra lcd.sizeText per build; the cut itself
+  -- happens per value change.
+  local STAT_SAMPLE = "ESC Motor Connection"
+  local CAPS_SAMPLE = "BOOTGRACE"
+  local statFont = Common.selectFont(hStat - 2, innerW, STAT_SAMPLE)
+  local statH = Common.measure(statFont, STAT_SAMPLE)
+  local statLine = Common.statusLine(state,
+    math.floor(innerW * #CAPS_SAMPLE / math.max(1, Common.textWidth(statFont, CAPS_SAMPLE))))
+  Common.label(nodes, x + pad, y + yStat + math.floor((hStat - statH) / 2), innerW, statH,
+    function()
+      local text = statLine()
+      return text
+    end, statFont,
+    function()
+      local _, color = statLine()
+      return color
+    end, CENTER)
+
+  local gridFont = Common.selectFont(hGrid - fontH, thirdLastW, "9999")
+  local gridH = Common.measure(gridFont, "9999")
+  local gridPad = math.max(0, math.floor((hGrid - fontH - gridH) / 2))
+  -- In full screen, on a suite with theme views, the profile row is the tap that opens this
+  -- theme's own menu -- the battery profiles and the tuning surface -- which changes what this row
+  -- shows. Drawn before the row's labels, which lie over it.
+  if hasViews(ctx) then
+    local action = ctx.action
+    tapArea(nodes, x + pad, y + yGrid, innerW, hGrid, function() action("openView:urban_menu") end)
+  end
+  Common.stacked(nodes, x + pad, y + yGrid, thirdW, gridPad, T.profile,
+    Common.fieldGetter(state, "profile", Common.integer), font, fontH, gridFont, gridH)
+  Common.stacked(nodes, x + pad + thirdW, y + yGrid, thirdW, gridPad, T.rate,
+    Common.fieldGetter(state, "rateProfile", Common.integer), font, fontH, gridFont, gridH)
+  -- The B-Profile cell: the word "B-Profile" over the board's battery profile number, and the
+  -- shorter "B-Prof" where the word does not fit the narrow third column. While the suite is
+  -- still waiting for a battery pick on this connection the word is drawn in the warn colour, a
+  -- cue that costs the cell nothing.
+  --
+  -- A constant of the build; L.renderKey carries `pending`, so the colour follows the prompt.
+  local bp = type(state.batteryPick) == "table" and state.batteryPick or nil
+  local bpLabel = T.battery_profile
+  if Common.textWidth(font, bpLabel) > thirdLastW then bpLabel = T.battery_profile_short end
+  local bpLabelColor = (bp and bp.pending == true) and C.warn or nil
+  Common.stacked(nodes, x + pad + 2 * thirdW, y + yGrid, thirdLastW, gridPad, bpLabel,
+    Common.fieldGetter(state, "batteryProfile", Common.integer), font, fontH, gridFont, gridH,
+    bpLabelColor)
+
+  Common.hline(nodes, x + pad, y + yMeta - 1, innerW)
+  Common.hline(nodes, x + pad, y + yGov - 1, innerW)
+  if statusTap then
+    nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0,
+      pts = { { x + pad, y + yStat - 1 }, { x + pad + innerW, y + yStat - 1 } }, color = C.line, thickness = 1 }
+  else
+    Common.hline(nodes, x + pad, y + yStat - 1, innerW)
+  end
+  Common.hline(nodes, x + pad, y + yGrid - 1, innerW)
+end
+
+-- ---------------------------------------------------------------------------
+-- right panel: five rows, label left and value right
+-- ---------------------------------------------------------------------------
+
+-- Each row picks its own value font against its own widest sample, so one wide row does
+-- not shrink the whole panel.
+--
+-- In full screen, on a suite with theme views, the panel is the tap that opens the telemetry view
+-- (telemview.lua): the rows are what that page shows more of. Everything over the press is then
+-- a label or a line -- the separators become lines -- and the widget zone draws what it always did.
+function L.valuePanel(nodes, state, x, y, w, h, font, fontH, rows, ctx)
+  local pad = math.max(2, CARD_PAD - 1)
+  local rowGap = 1
+  local count = #rows
+  if count == 0 then return end
+  local asLines = hasViews(ctx)
+  if asLines then
+    local action = ctx.action
+    tapArea(nodes, x, y, w, h, function() action("openView:detail_telemetry") end)
+  end
+  local rowH = math.floor((h - 2 * pad - (count - 1) * rowGap) / count)
+  local usedH = rowH * count + (count - 1) * rowGap
+  local startY = pad + math.floor((h - usedH) / 2)
+  local labelW = math.floor(w * 0.55)
+  local valueX = pad + labelW
+  local valueW = w - valueX - pad
+
+  -- The unit beside each value is a setting, and switching it off gives the width back to the
+  -- figure rather than leaving the gap: the value font is picked against the width that is
+  -- actually free, so the numbers grow. A pilot who knows his own model reads `24.6` as volts
+  -- without being told, and on the narrow screens this panel is a third of, those characters are
+  -- the difference between reading the row at arm's length and squinting at it.
+  local showUnits = setting(state, "units") == "on"
+  -- The unit: SMLSIZE in the dim colour, whatever the row height.
+  local unitFont = SMLSIZE
+  local unitH = Common.measure(unitFont, "rpm")
+
+  for i = 1, count do
+    local row = rows[i]
+    local unit = showUnits and (row.unit or "") or ""
+    local unitW = (unit ~= "") and (Common.textWidth(unitFont, unit) + 3) or 0
+    local valueFont = Common.selectFont(rowH - 2, valueW - (unitW > 0 and (unitW + 2) or 0), row.sample or "8888")
+    local valueH = Common.measure(valueFont, row.sample or "8888")
+    local rowY = startY + (i - 1) * (rowH + rowGap)
+    local valueY = rowY + math.floor((rowH - valueH) / 2)
+
+    -- A name can be wider than its column in a longer language; it is cut with two dots rather
+    -- than drawn over the figure. Cached with the zone's other measurements, so a rebuild
+    -- measures nothing.
+    local label = Common.fitLabel(font, row.label, labelW - pad)
+    Common.label(nodes, x + pad, y + rowY + math.floor((rowH - fontH) / 2), labelW - pad, fontH,
+      label, font, C.label, LEFT)
+    if unitW > 0 then
+      Common.label(nodes, x + valueX + valueW - unitW, y + valueY + math.floor((valueH - unitH) / 2), unitW, unitH,
+        unit, unitFont, C.tick, RIGHT)
+    end
+    Common.label(nodes, x + valueX, y + valueY, valueW - unitW, valueH, row.value, valueFont, row.color or C.text, RIGHT)
+
+    if i < count then
+      local lineY = y + rowY + rowH
+      if asLines then
+        nodes[#nodes + 1] = { type = "line", x = 0, y = 0, w = 0, h = 0,
+          pts = { { x + pad, lineY }, { x + w - pad, lineY } }, color = C.line, thickness = 1 }
+      else
+        Common.hline(nodes, x + pad, lineY, w - 2 * pad)
+      end
+    end
+  end
+end
+
+-- ---------------------------------------------------------------------------
+-- the value catalog the five slots choose from
+-- ---------------------------------------------------------------------------
+
+-- The defaults: cell voltage, headspeed, current, ESC temperature, BEC.
+L.DEFAULT_SLOTS = { "cell_voltage", "rpm", "current", "esc_temp", "bec_voltage" }
+
+-- What this theme asks the suite to resolve for it.
+--
+-- A free-form theme declares no boxes, so the suite has nothing to walk for the readings its
+-- closures want: this list is the only way any of them reaches `state.derived`. It is read on
+-- every theme load and with every phase that has a module of its own, for the module being drawn -- which is why
+-- it belongs to the flight view and not to the statistics one. The statistics view reads the
+-- flight record, so a reading a pilot put on the flight screen costs nothing once the flight is
+-- over; the two link figures of its bottom bar are the exception, with a list of their own
+-- (L.STATS_SOURCES).
+--
+-- Two halves. The readings the flight view draws whatever the five slots say:
+--
+--   esc_status_live, esc_status_live_level   the speed controller's LIVE status, which the
+--                                            status line reads. Declared unconditionally: a
+--                                            declaration built from the slots alone would
+--                                            leave it unresolved on every radio whose pilot has
+--                                            not put it in a row, and the line would then say
+--                                            nothing for a reason no pilot could ever see.
+--   TQly, TPWR                               the transmitter's link quality and power, for the
+--                                            TQ bar and the bottom bar.
+--   tx_battery                               the transmitter's battery, for the pill in the top bar.
+--   model_image_size                         the size of the model's picture, no sensor.
+--   link_floor                               the sensitivity floor of the air rate, which the
+--                                            signal bars measure their headroom against.
+--   link_diversity                           whether a second antenna has been seen.
+--   *Skp                                     the skipped-frame count, which the suite publishes itself. A bare `Skp` is not
+--                                            declared: no current source creates it, and an
+--                                            absent name is still a read on every pass.
+--
+-- And the `source` of each row a pilot put in one of the five slots.
+--
+-- Both names of the live pair are declared, the level beside the verdict, so that neither hangs on the suite adding it.
+--
+-- `esc_status` -- the worst reading since the flight controller connected -- is NOT in the first
+-- half. It is the ESC Status value row's reading, so it arrives through the slot loop when a
+-- pilot selects that row, and a pilot who has not selected it does not pay for it.
+--
+-- That is a cost of the suite's, per snapshot, and it is stated rather than hidden: each name is
+-- resolved on every snapshot, an absent one is searched again on the suite's back-off of 2 s
+-- rising to 30 s, and `link_floor` makes the suite ask the transmitter module once per link which
+-- ExpressLRS generation it runs. A suite without `sources` support resolves none of it, and those
+-- cells read "-" while the status line falls through to the arming reasons and READY.
+--
+-- Duplicates are dropped here rather than left to the suite: two slots showing one reading is a
+-- thing a pilot can do, and the list is a declaration, not a count.
+-- The order counts: behind a new connection the suite looks for a few sensors in each pass only, one after the other, and a fault of
+-- the speed controller can be gone before its turn comes.
+local ALWAYS_DECLARED = {
+  "esc_status_live", "esc_status_live_level",
+  "TQly", "TPWR", "link_floor", "link_diversity", "*Skp", "tx_battery", "model_image_size",
+}
+local DECLARED, SLOTS = {}, { "slot1", "slot2", "slot3", "slot4", "slot5" }
+for i = 1, #ALWAYS_DECLARED do DECLARED[ALWAYS_DECLARED[i]] = true end
+
+function L.sources(state)
+  local cfg = (state and state.themeConfig) or {}
+  local list, seen = table.move(ALWAYS_DECLARED, 1, #ALWAYS_DECLARED, 1, {}), {}
+  for i = 1, 5 do
+    local src = (SOURCES_BY_ID[cfg[SLOTS[i]]] or SOURCES_BY_ID[L.DEFAULT_SLOTS[i]]).source
+    if src and not seen[src] and not DECLARED[src] then
+      seen[src] = true
+      list[#list + 1] = src
+    end
+  end
+  return list
+end
+
+function L.slotRows(state)
+  local cfg = state.themeConfig or {}
+  local rows = {}
+  for i = 1, 5 do
+    local id = cfg["slot" .. i]
+    local def = SOURCES_BY_ID[id] or SOURCES_BY_ID[L.DEFAULT_SLOTS[i]]
+    rows[i] = {
+      label = (def.id == "none") and "" or def.label,
+      unit = unitOf(def),
+      sample = def.sample,
+      value = def.make(state),
+      color = def.color and def.color(state) or nil
+    }
+  end
+  return rows
+end
+
+-- ---------------------------------------------------------------------------
+-- bottom bar
+-- ---------------------------------------------------------------------------
+
+-- A reading the suite resolves only because this theme declared it (L.sources for the flight view,
+-- L.STATS_SOURCES for the statistics view): the transmitter module's power and the receiver's
+-- skipped-packet count. Nil where nothing answers.
+local function derivedNumber(state, name)
+  local d = state.derived
+  local v = d and d[name]
+  return type(v) == "number" and v or nil
+end
+
+local function labelled(label, read, fmt)
+  return Common.getter(read, function(v)
+    if v == nil then return label .. ": -" end
+    return label .. ": " .. string.format(fmt, v)
+  end)
+end
+
+-- The arming override: while the flight controller names reasons that block arming, the whole
+-- bar gives way to "Arming Disabled: <reason>", one reason at a time, two seconds each, in the
+-- WARNING colour. The returned function is the visibility the bar's ordinary labels take in the
+-- meantime. getTime is the radio's tick counter, not one of the probes a closure may not make.
+--
+-- Common.label cuts nothing, and "Arming Disabled: " with the longest reason is wider than the
+-- bar in a longer language and on a small screen. The texts are a bounded set of constants -- the
+-- prefix and the twenty-six reason names of the package's language -- so each one is fitted to
+-- the bar HERE, at build time, through Common.fitLabel, whose answers are kept with the zone's
+-- other measurements. The closure below only looks the fitted text up and makes no firmware call.
+--
+-- The fitted texts depend on nothing but the face and the width, so the set of the last build
+-- is kept and handed to the next one that asks for the same pair. A rebuild in the same zone
+-- then joins and looks up none of the twenty-six texts again.
+local armingFit = { font = nil, w = nil, texts = nil }
+
+local function armingTexts(font, textW)
+  if armingFit.texts ~= nil and armingFit.font == font and armingFit.w == textW then
+    return armingFit.texts
+  end
+  local fitted = {}
+  local names = Common.armFlagNames()
+  for i = 1, #names do
+    local name = names[i]
+    if name ~= nil and fitted[name] == nil then
+      fitted[name] = Common.fitLabel(font, T.arming_disabled .. name, textW)
+    end
+  end
+  armingFit.font, armingFit.w, armingFit.texts = font, textW, fitted
+  return fitted
+end
+
+local function armingOverride(nodes, state, x, y, w, fontH, font)
+  local list = Common.armDisableList(state)
+  local textW = w - 2 * CARD_PAD
+  local fitted = armingTexts(font, textW)
+  local index, since, lastList, lastText, lastName = 1, nil, nil, "", nil
+  Common.label(nodes, x + CARD_PAD, y, textW, fontH, function()
+    local l = list()
+    if l == nil then
+      since, lastList = nil, nil
+      return ""
+    end
+    local now = getTime()
+    if l ~= lastList then
+      lastList, index, since = l, 1, now
+    elseif now - since >= 200 then
+      index, since = (index % #l) + 1, now
+    end
+    local name = l[index]
+    if name ~= lastName then
+      lastName = name
+      lastText = fitted[name] or (T.arming_disabled .. tostring(name))
+    end
+    return lastText
+  end, font, C.warning, LEFT)
+  return function() return list() == nil end
+end
+
+-- The flight view's bar: "Model: <name>" in the left 46 %, the arm state centred on the whole
+-- bar, the transmitter power right-aligned in the next 24 % and the skipped-packet count in the
+-- last 16 %.
+function L.statusBar(nodes, state, x, y, w, h, font, fontH)
+  local textY = y + math.floor((h - fontH) / 2)
+  local shown = armingOverride(nodes, state, x, textY, w, fontH, font)
+  local modelW = math.floor(w * 0.46)
+  local skpW = math.floor(w * 0.16)
+  local tpwrW = math.floor(w * 0.24)
+  local name = Common.modelName(state)
+  local last, text = nil, nil
+  local nodesBefore = #nodes
+  Common.label(nodes, x + CARD_PAD, textY, math.max(1, modelW - 2 * CARD_PAD), fontH, function()
+    local n = name()
+    if n ~= last then last, text = n, T.model_prefix .. n end
+    return text
+  end, font, C.text, LEFT)
+  Common.label(nodes, x, textY, w, fontH, Common.armedText(state), font, Common.armedColor(state), CENTER)
+  if setting(state, "tpwr") == "on" then
+    Common.label(nodes, x + w - skpW - tpwrW, textY, tpwrW, fontH,
+      labelled(T.tpwr, function() return derivedNumber(state, "TPWR") end, "%dmW"),
+      font, C.text, RIGHT)
+  end
+  Common.label(nodes, x + w - skpW, textY, skpW - CARD_PAD, fontH,
+    labelled(T.skp, function() return derivedNumber(state, "*Skp") end, "%d"),
+    font, C.text, RIGHT)
+  for i = nodesBefore + 1, #nodes do nodes[i].visible = shown end
+end
+
+-- The readings the statistics view's bar takes from the suite's snapshot, which holds only what
+-- the phase module standing names: postflight.lua hands the suite this list. While the flight
+-- controller still answers, the two cells follow the link. Once it stops, the suite rebuilds the
+-- snapshot only on a theme load, so they keep the reading taken last: the last one the link delivered, or
+-- what the radio still holds for the sensor where the statistics view loaded after the link had
+-- gone.
+L.STATS_SOURCES = { "TPWR", "*Skp", "tx_battery" }
+
+-- The statistics view's bar, four link and board figures in four equal cells: the transmitter
+-- power, the least link quality, the hottest the flight controller got, and the skipped packets.
+-- The suite keeps no record of the power, so that cell is the reading the link delivered last,
+-- under the flight view's label rather than one marked as a maximum. The power and the skipped
+-- packets are the snapshot's (L.STATS_SOURCES above).
+function L.statsStatusBar(nodes, state, x, y, w, h, font, fontH, lastStat)
+  local textY = y + math.floor((h - fontH) / 2)
+  local shown = armingOverride(nodes, state, x, textY, w, fontH, font)
+  local item = math.floor(w / 4)
+  local k, offset, unit = conversion(CELSIUS)
+  local nodesBefore = #nodes
+  Common.label(nodes, x, textY, item, fontH,
+    labelled(T.tpwr_stat, function() return derivedNumber(state, "TPWR") end, "%dmW"),
+    font, C.text, CENTER)
+  Common.label(nodes, x + item, textY, item, fontH,
+    labelled(T.rqly_min, function() return num(lastStat(state, "minLq")) end, "%d%%"),
+    font, C.text, CENTER)
+  Common.label(nodes, x + 2 * item, textY, item, fontH,
+    labelled(T.mcu_max, function()
+      local v = num(lastStat(state, "maxMcuTemp"))
+      return v and v * (k or 1) + (offset or 0)
+    end, "%.0f°" .. (unit or "C")),
+    font, C.text, CENTER)
+  Common.label(nodes, x + 3 * item, textY, w - 3 * item, fontH,
+    labelled(T.skp, function() return derivedNumber(state, "*Skp") end, "%d"),
+    font, C.text, CENTER)
+  for i = nodesBefore + 1, #nodes do nodes[i].visible = shown end
+end
+
+-- ---------------------------------------------------------------------------
+-- the flight view
+-- ---------------------------------------------------------------------------
+
+-- Five zones: the top bar, the model and its status on the left, the battery down the middle,
+-- five telemetry rows on the right, the status bar at the foot. The gauge takes a fifth of the
+-- content width, with a readable floor that is itself capped -- in a narrow widget zone an
+-- uncapped floor gives the side panels a negative width.
+--
+-- Both bars are 7.5 % of the height (at least 18 px), their boxes two pixels shorter, and
+-- nothing is reserved for controls: the two controls this theme draws sit inside the top bar.
+function L.buildFlight(zone, state, ctx)
+  local nodes = {}
+  local x0, y0, w, h = zone.x or 0, zone.y or 0, zone.w or 0, zone.h or 0
+  if w <= 0 or h <= 0 then return nodes end
+  -- The scheme FIRST, before a single node is appended: every colour below, in a node and in
+  -- a closure alike, is then the one the pilot chose. It is a build-time reading and needs no
+  -- term in the render key -- the suite reloads the theme when its preferences change.
+  Common.applyScheme((state.themeConfig or {}).scheme)
+  Common.applyFrames(state.themeConfig)
+  Common.beginBuild(zone, state)
+  L.bindKeys(state, ctx)
+
+  local barH = math.max(18, math.floor(h * 0.075))
+  local boxH = math.max(1, barH - 2)
+  local font = Common.selectFont(boxH, nil, "Total Time")
+  local fontH = Common.measure(font, "Total Time")
+
+  local contentW = w - 2 * OUTER_PAD
+  local contentH = h - 2 * barH - 2 * CARD_GAP - 2 * OUTER_PAD
+  local yContent = y0 + OUTER_PAD + barH + CARD_GAP
+  local yStatus = yContent + contentH + CARD_GAP
+
+  local fuelW = math.min(math.max(8, contentW - 8), math.max(46, math.floor(contentW * 0.20)))
+  local remainingW = math.max(0, contentW - fuelW - 2 * CARD_GAP)
+  local leftW = math.floor(remainingW / 2)
+  local rightW = remainingW - leftW
+  local fuelX = x0 + OUTER_PAD + leftW + CARD_GAP
+  local rightX = fuelX + fuelW + CARD_GAP
+
+  Common.rect(nodes, x0, y0, w, h, C.bg, true)
+  L.topBar(nodes, state, x0, y0 + OUTER_PAD, w - 4, boxH, font, fontH, ctx)
+
+  if leftW > 0 and contentH > 0 then
+    L.statusPanel(nodes, state, x0 + OUTER_PAD, yContent, leftW, contentH, font, fontH, ctx)
+  end
+  if contentH > 0 then
+    L.gauge(nodes, state, fuelX, yContent, fuelW, contentH, ctx)
+  end
+  if rightW > 0 and contentH > 0 then
+    L.valuePanel(nodes, state, rightX, yContent, rightW, contentH, font, fontH,
+      L.slotRows(state), ctx)
+  end
+
+  L.statusBar(nodes, state, x0, yStatus, w - 4, boxH, font, fontH)
+  return nodes
+end
+
+-- The battery gauge, and in full screen on a suite with theme views the tap that opens the battery
+-- view. The gauge is built of rectangles, and a rectangle over a press takes it -- but a rectangle
+-- hands a press it takes on to the object it was built INTO (radio/src/gui/colorlcd/libui/
+-- window.cpp, Window::onClicked). So there the gauge is built as the children of the button that
+-- opens the view, and a tap anywhere on it reaches the button. The widget zone and a suite without
+-- theme views draw the gauge as it always was.
+--
+-- A button's children are placed against its content area, which starts inside its padding:
+-- `pad_button`, PAD_MEDIUM left and right and PAD_TINY above and below, both scaled by the screen
+-- class (radio/src/gui/colorlcd/libui/etx_lv_theme.cpp and etx_lv_theme.h, LAYOUT_SCALE), plus
+-- the 2 px frame (PAD_BORDER). A Lua button takes no padding parameter, so the gauge is drawn
+-- that far up and to the left, and lands where the widget zone draws it.
+local function layoutScale(v)
+  if LCD_W == 800 then return math.floor((v * 11 + 4) / 8) end
+  if LCD_W == 320 then return math.floor((v * 8 + 5) / 10) end
+  return v
+end
+local BUTTON_BORDER = 2
+L.buttonInset = function() return layoutScale(6) + BUTTON_BORDER, layoutScale(2) + BUTTON_BORDER end
+
+function L.gauge(nodes, state, x, y, w, h, ctx)
+  if not hasViews(ctx) then
+    Common.fuelGauge(nodes, state, x, y, w, h)
+    return
+  end
+  local action = ctx.action
+  local at = #nodes + 1
+  Common.button(nodes, x, y, w, h, C.bg, function() action("openView:detail_battery") end)
+  local insetX, insetY = L.buttonInset()
+  local inner = {}
+  Common.fuelGauge(inner, state, -insetX, -insetY, w, h)
+  nodes[at].children = inner
+end
+
+-- ---------------------------------------------------------------------------
+-- the statistics view
+-- ---------------------------------------------------------------------------
+
+-- The statistics view: the clock and the radio battery across the top, the model and its totals
+-- over a table of what the flight reached -- the reading now, the least and the most of every
+-- row -- then one line with the flight time and the capacity used, and the status bar at the
+-- foot.
+--
+-- One figure of the flight that ended, out of the flight record.
+local function lastStat(state, key)
+  local flight = state.flight
+  local last = type(flight) == "table" and flight.last
+  return type(last) == "table" and last[key] or nil
+end
+
+-- The same as a reader for the per-frame sweep.
+local function statReader(state, key)
+  return function() return num(lastStat(state, key)) end
+end
+
+-- A reading printed at `places` decimals, formatted once per change at that precision.
+local scaled = Common.scaledGetter
+
+-- One row of the table from one record key: the live reading and the record's two extremes of
+-- it. The "Latest" column is the state field the flight view reads. Once the flight controller
+-- has stopped answering, the suite stops reading telemetry into `state` for the rest of the
+-- session, so that column then holds the last reading the
+-- link delivered.
+-- `def` names the unit of a reading that may be drawn in another one (conversion).
+local function recordRow(state, label, sample, field, key, places, def)
+  local k, offset
+  if def then k, offset = conversion(def) end
+  local function shown(read)
+    if not k then return scaled(read, places) end
+    return scaled(function()
+      local v = num(read())
+      return v and v * k + offset
+    end, places)
+  end
+  return {
+    label = label, sample = sample,
+    latest = shown(Common.field(state, field)),
+    min = shown(statReader(state, "min" .. key)),
+    max = shown(statReader(state, "max" .. key)),
+  }
+end
+
+local function statsRows(state)
+  -- The voltage row is per CELL, with the cell count in the label. The Min and the Max belong to the
+  -- flight that ended, so they take the count of the pack it was flown on, which the
+  -- suite takes at the disarm (Common.flownCells); the Latest column is the live reading and
+  -- takes the live count, which follows a pack plugged in after the landing. A column without its
+  -- count is `-`. The flown count is a constant of this build: it changes only on an arm or a disarm edge, both of which
+  -- rebuild the view. The live one is read with the voltage it divides; a change of it builds the label again (L.renderKey).
+  local cells = Common.flownCells(state)
+  local named = cells or Common.knownCells(state)
+  local function perCell(v, n)
+    v = num(v)
+    if v == nil or v <= 0 or n == nil then return nil end
+    return v / n
+  end
+  local cellMinColor = C.text
+  if cells ~= nil then
+    -- The least the pack reached against the theme's own minimum, the bound the gauge and the
+    -- flight view's cell row are drawn against. Without a minimum on file there is nothing to
+    -- compare with.
+    -- The suite fills that minimum in for the pack in hand, so it is compared cell for cell: a pack of another count plugged in
+    -- since the landing moves both, which are read together here. Its count is the live one or, where that is gone for a moment,
+    -- the one set on the flight controller. Without either there is no verdict: the minimum may be that of another pack than the
+    -- one that was flown.
+    cellMinColor = function()
+      local v, config = perCell(lastStat(state, "minVoltage"), cells), state.themeConfig
+      local bound = v and config
+        and perCell(tonumber(config.v_min), Common.knownCells(state) or Common.knownCells(state.battery_config))
+      if bound and v < bound then return C.crit end
+      return C.text
+    end
+  end
+  local voltage = {
+    label = named and T.cell_voltage .. " (" .. tostring(named) .. "S)" or T.cell_voltage, sample = "4.20",
+    latest = scaled(function() return perCell(state.voltage, Common.knownCells(state)) end, 2),
+    min = scaled(function() return perCell(lastStat(state, "minVoltage"), cells) end, 2),
+    max = scaled(function() return perCell(lastStat(state, "maxVoltage"), cells) end, 2),
+    -- The flight view's own cell-row colour, so the two screens cannot disagree about the pack.
+    latestColor = SOURCES_BY_ID.cell_voltage.color(state),
+    minColor = cellMinColor,
+  }
+
+  -- The headspeed band per PID profile, three FIXED rows: a pilot flies a profile per flying
+  -- style, and a row that stays where it is reads at a glance where one that comes and goes with
+  -- the flight does not. A profile that was not flown reads `-`. The live headspeed stands only
+  -- on the row of the profile the board is on now.
+  local function headspeed(p)
+    local key = "RpmP" .. p
+    return {
+      label = T.headspeed_profile .. p, sample = "8888",
+      latest = scaled(function()
+        local cur = num(state.profile)
+        if cur == nil or math.floor(cur) ~= p then return nil end
+        return num(state.rpm)
+      end, 0),
+      min = scaled(statReader(state, "min" .. key), 0),
+      max = scaled(statReader(state, "max" .. key), 0),
+    }
+  end
+
+  -- How often the pack went at or below the flight controller's OWN minimum cell voltage and
+  -- came back: the count where the reading stands, the deepest per-cell voltage in the Min
+  -- column, and both in the alarm colour once a single episode is counted. `-` for none -- the
+  -- count is the flight's and not a live reading, so there is no Max.
+  local function sagCount() return num(lastStat(state, "sagCount")) end
+  local sags = {
+    label = T.sags, sample = "4.20",
+    latest = Common.getter(sagCount, function(n)
+      if n == nil or n <= 0 then return "-" end
+      return string.format("%dx", math.floor(n + 0.5))
+    end),
+    min = scaled(function()
+      local n = sagCount()
+      if n == nil or n <= 0 then return nil end
+      return num(lastStat(state, "minSagCellVoltage"))
+    end, 2),
+    max = "-",
+  }
+  sags.latestColor = function()
+    if (sagCount() or 0) > 0 then return C.crit end
+    return C.text
+  end
+  sags.minColor = sags.latestColor
+
+  return {
+    voltage,
+    headspeed(1), headspeed(2), headspeed(3),
+    recordRow(state, T.current, "888.8", "current", "Current", 1),
+    recordRow(state, T.esc_temp, "120.0", "escTemp", "EscTemp", 1, CELSIUS),
+    recordRow(state, T.bec_voltage, "88.88", "bec_voltage", "BecVoltage", 2),
+    sags,
+  }
+end
+
+-- What the header row says about the link: armed, disarmed, or gone. Gone is the one case in the
+-- warning colour, because it is the one in which nothing on this screen will change any more.
+local function connectionText(state)
+  return function()
+    if state.flightMode == "offline" then return T.state_offline end
+    if state.armed then return T.state_armed end
+    return T.state_disarmed
+  end
+end
+
+local function connectionColor(state)
+  return function()
+    if state.flightMode == "offline" then return C.warn end
+    if state.armed then return (Common.armColors(state)) end
+    return C.text
+  end
+end
+
+-- The line under the table: the flight time and the capacity it used, with the least the fuel
+-- reading reached beside it. The capacity is the record's maximum rather than the live reading,
+-- because the live one reads 0 on a link that dropped just before the disarm edge.
+local function infoLine(state)
+  local lastSecs, lastMah, lastFuel, text = nil, nil, nil, nil
+  return function()
+    local secs = num(state.lastFlightSeconds)
+    local mah = num(lastStat(state, "maxConsumedMah")) or num(state.consumedMah)
+    local fuel = num(lastStat(state, "minFuel"))
+    if text ~= nil and secs == lastSecs and mah == lastMah and fuel == lastFuel then return text end
+    lastSecs, lastMah, lastFuel = secs, mah, fuel
+    local used = "-"
+    if mah ~= nil then
+      used = string.format("%d", math.floor(mah + 0.5))
+      if fuel ~= nil then used = used .. string.format(" (%d%%)", math.floor(fuel + 0.5)) end
+    end
+    text = T.flight_time .. "  " .. Common.duration(secs) .. "        " .. T.mah_used .. "  " .. used
+    return text
+  end
+end
+
+function L.buildStats(zone, state, ctx)
+  local nodes = {}
+  local x0, y0, w, h = zone.x or 0, zone.y or 0, zone.w or 0, zone.h or 0
+  if w <= 0 or h <= 0 then return nodes end
+  Common.applyScheme((state.themeConfig or {}).scheme)
+  Common.applyFrames(state.themeConfig)
+  Common.beginBuild(zone, state)
+  L.bindKeys(state, ctx)
+
+  -- The bars as the flight view has them, so the two screens share their top and their foot
+  -- (see L.buildFlight). The table and the line beneath it are set in the same face.
+  local barH = math.max(18, math.floor(h * 0.075))
+  local boxH = math.max(1, barH - 2)
+  local font = Common.selectFont(boxH, nil, "Total Time")
+  local fontH = Common.measure(font, "Total Time")
+  local textFont, textH = font, fontH
+
+  local contentW = w - 2 * OUTER_PAD
+  local xContent = x0 + OUTER_PAD
+  local yContent = y0 + OUTER_PAD + barH + CARD_GAP
+  local yStatus = y0 + h - OUTER_PAD - barH
+  local infoH = textH + 6
+  local yInfo = yStatus - CARD_GAP - infoH
+  local tableH = math.max(1, yInfo - CARD_GAP - yContent)
+
+  Common.rect(nodes, x0, y0, w, h, C.bg, true)
+  L.topBar(nodes, state, x0, y0 + OUTER_PAD, w - 4, boxH, font, fontH, ctx, false)
+  Common.hline(nodes, xContent, yContent - 1, contentW)
+
+  -- The table: a label column of about a third, and three equal value columns in what is left.
+  local innerW = contentW - 2 * CARD_PAD
+  local labelW = math.floor(innerW * 0.31)
+  local colW = math.floor((innerW - labelW) / 3)
+  local lastColW = innerW - labelW - 2 * colW
+  local colX = xContent + CARD_PAD + labelW
+
+  local rows = statsRows(state)
+  local topRowH = math.max(textH + 4, math.floor(tableH * 0.15))
+  local headerRowH = math.max(textH + 2, math.floor(tableH * 0.12))
+  local headerGap = math.max(3, math.floor(tableH * 0.02))
+  local rowH = math.max(1, math.floor((tableH - topRowH - headerGap - headerRowH) / #rows))
+  local usedH = topRowH + headerGap + headerRowH + rowH * #rows
+  local yTop = yContent + math.max(0, math.floor((tableH - usedH) / 2))
+  local yHeader = yTop + topRowH + headerGap
+  local yRows = yHeader + headerRowH
+
+  -- The top row: the model large on the left, the flight controller's totals on the right as
+  -- label and figure pairs, with two caps -- the totals at most MIDSIZE, the model at most
+  -- DBLSIZE.
+  local totalLabel = T.total_flight_time .. ":"
+  local flightsLabel = T.flights .. ":"
+  local pairGap, itemGap = 8, 3
+  local totalLabelW = Common.textWidth(textFont, totalLabel)
+  local flightsLabelW = Common.textWidth(textFont, flightsLabel)
+  local metaFixedW = totalLabelW + flightsLabelW + pairGap + 2 * itemGap
+  local metaValueW = math.max(1, math.floor((innerW - metaFixedW) / 2))
+  local metaFont = Common.selectFont(topRowH - 2, metaValueW, "999:59:59", MIDSIZE)
+  local metaH = Common.measure(metaFont, "999:59:59")
+  local totalValueW = Common.textWidth(metaFont, "999:59:59")
+  local flightsValueW = Common.textWidth(metaFont, "9999")
+  local clusterW = totalLabelW + itemGap + totalValueW + pairGap + flightsLabelW + itemGap + flightsValueW
+  local metaX = math.max(xContent + CARD_PAD, xContent + contentW - CARD_PAD - clusterW)
+  local modelW = math.max(1, metaX - (xContent + CARD_PAD) - 8)
+  -- The name is sized against ITSELF: a sample long enough for any name would put a short name
+  -- in the smallest face on a small screen, beside totals sized for their own room. The flight
+  -- record is final by the time this view is built, and so is the model it belongs to.
+  local derived = state.derived
+  local name = derived and derived.model_name
+  if type(name) ~= "string" or name == "" then name = T.model_fallback end
+  local modelFont = Common.fitFont(topRowH - 2, modelW, name, DBLSIZE)
+  local modelH = Common.measure(modelFont, T.model_fallback)
+  local rowMid = yTop + math.floor(topRowH / 2)
+
+  Common.label(nodes, xContent + CARD_PAD, rowMid - math.floor(modelH / 2), modelW, modelH,
+    Common.modelName(state), modelFont, C.text, LEFT)
+  local lx = metaX
+  Common.label(nodes, lx, rowMid - math.floor(textH / 2), totalLabelW, textH, totalLabel, textFont, C.label, LEFT)
+  lx = lx + totalLabelW + itemGap
+  Common.label(nodes, lx, rowMid - math.floor(metaH / 2), totalValueW, metaH,
+    Common.fieldGetter(state, "totalFlightSeconds", Common.longDuration), metaFont, C.text, LEFT)
+  lx = lx + totalValueW + pairGap
+  Common.label(nodes, lx, rowMid - math.floor(textH / 2), flightsLabelW, textH, flightsLabel, textFont, C.label, LEFT)
+  lx = lx + flightsLabelW + itemGap
+  Common.label(nodes, lx, rowMid - math.floor(metaH / 2), flightsValueW, metaH,
+    Common.fieldGetter(state, "flights", Common.integer), metaFont, C.text, LEFT)
+
+  -- The header row: the link's state over the label column, the three column names over theirs.
+  local headerY = yHeader + math.floor((headerRowH - textH) / 2)
+  Common.label(nodes, xContent + CARD_PAD, headerY, labelW - CARD_PAD, textH,
+    connectionText(state), textFont, connectionColor(state), LEFT)
+  Common.label(nodes, colX, headerY, colW, textH, T.latest, textFont, C.label, CENTER)
+  Common.label(nodes, colX + colW, headerY, colW, textH, T.min, textFont, C.label, CENTER)
+  Common.label(nodes, colX + 2 * colW, headerY, lastColW, textH, T.max, textFont, C.label, CENTER)
+  Common.hline(nodes, xContent + CARD_PAD, yRows, innerW)
+
+  -- The row labels share one face, which must also fit the row: eight rows on a 480x272 screen
+  -- are shorter than the text above them. The sample is the widest label, at a two-digit count.
+  local rowLabelSample = T.cell_voltage .. " (12S)"
+  local rowLabelFont = Common.selectFont(math.min(textH, rowH - 2), labelW - CARD_PAD, rowLabelSample)
+  local rowLabelH = Common.measure(rowLabelFont, rowLabelSample)
+
+  -- Each row picks its own value font against its own widest sample.
+  for i = 1, #rows do
+    local row = rows[i]
+    local rowY = yRows + (i - 1) * rowH
+    local valueFont = Common.selectFont(rowH - 2, colW, row.sample)
+    local valueH = Common.measure(valueFont, row.sample)
+    local valueY = rowY + math.floor((rowH - valueH) / 2)
+    Common.label(nodes, xContent + CARD_PAD, rowY + math.floor((rowH - rowLabelH) / 2), labelW - CARD_PAD, rowLabelH,
+      row.label, rowLabelFont, C.label, LEFT)
+    Common.label(nodes, colX, valueY, colW, valueH, row.latest, valueFont, row.latestColor or C.text, CENTER)
+    Common.label(nodes, colX + colW, valueY, colW, valueH, row.min, valueFont, row.minColor or C.text, CENTER)
+    Common.label(nodes, colX + 2 * colW, valueY, lastColW, valueH, row.max, valueFont, C.text, CENTER)
+    if i < #rows then
+      Common.hline(nodes, xContent + CARD_PAD, rowY + rowH, innerW)
+    end
+  end
+
+  Common.hline(nodes, xContent, yInfo - 1, contentW)
+  Common.label(nodes, xContent, yInfo + 3, contentW, textH, infoLine(state), textFont, C.text, CENTER)
+  Common.hline(nodes, xContent, yStatus - 1, contentW)
+
+  -- The statistics bar. That the flight controller has stopped answering is said by the table's
+  -- header row ("Disconnected"), which reads the phase per frame.
+  L.statsStatusBar(nodes, state, x0, yStatus, w - 4, boxH, font, fontH, lastStat)
+  return nodes
+end
+
+-- ---------------------------------------------------------------------------
+-- rebuild key
+-- ---------------------------------------------------------------------------
+
+-- The radio battery's key term, in 0.2 V steps with a dead band. A plain rounding flips
+-- between two steps for as long as the reading sits on their boundary -- a radio battery
+-- reads with a few hundredths of jitter -- and every flip is a full rebuild of the tree,
+-- in flight as much as on the ground. So the step only moves once the reading is more than
+-- 0.15 V from the centre of the step it is on: 0.05 V past the boundary, never on it.
+-- Module state, one number, shared by both views: the key is one key.
+local txStep = nil
+
+local function txBatteryStep(state)
+  local v = L.txBattery(state)
+  if v == nil then
+    txStep = nil
+    return 0
+  end
+  if txStep == nil or math.abs(v - txStep / 5) > 0.15 then
+    txStep = math.floor(v * 5 + 0.5)
+  end
+  return txStep
+end
+
+-- Everything that moves is a reactive closure, so the tree only has to be rebuilt when its
+-- geometry or one of the build-time readings changes: the zone, the cell count the table
+-- after the flight names, the model picture, and the TX battery the pill was painted from.
+-- Without a key of its own a free-form theme is built once and never again, and a model
+-- change would leave the previous picture up. A slot change needs no term here: the
+-- preference watcher reloads the theme and clears `built` itself. The phase in the key is the
+-- one the file was loaded for: the start of a flight loads nothing (`inflightStays`), so the
+-- screen of the ground and of the flight have one key.
+--
+-- The battery pick's `pending` is a build-time reading for the same reason: the B-Profile
+-- label's colour is a constant of the build, so without the term the warn colour would never
+-- clear. The picked pack is not a term: nothing drawn depends on it.
+--
+-- This runs every 0.5 s inside the suite's STATE pass: no sensor read, no probe of the card or
+-- the settings. The key is one `..` expression, so no list is built to be joined. What a call
+-- still allocates is the key itself: Lua 5.3 makes a new string for every key over 40 bytes,
+-- and the model picture's path (the suite logo's when there is no picture) puts it over. What a
+-- build reads beyond this (the radio's battery range, the image on the card) is read at build
+-- time and is not a term.
+function L.renderKey(zone, state)
+  local derived, bp = state.derived, state.batteryPick
+  return zone.w .. "|" .. zone.h .. "|" .. Common.cells(state)
+    -- After the flight the label of the cell voltage names the live count where none was kept with the landing: a count that comes
+    -- late builds it, also where it is the one the guess had been.
+    .. (state.themePhase == "postflight" and Common.knownCells(state) == nil and "?" or "")
+    -- The picture the suite resolved, which follows the craft name and the cell count as well as the EdgeTX bitmap, and whether a
+    -- second antenna has been seen, which adds a bar.
+    .. "|" .. tostring(derived and derived.model_image) .. "|" .. tostring(L.diversity(state))
+    -- `themePhase` is the phase whose module is on screen, `flightMode` stands in where there is none. So neither the arming nor
+    -- the end of the link behind a landing builds the same screen again: this theme names no module for either.
+    .. "|" .. tostring(state.themePhase or state.flightMode) .. "|" .. txBatteryStep(state) .. "|" .. tostring(bp and bp.pending)
+end
+
+return L
